@@ -79,8 +79,13 @@ public partial class Project {
 public class View { public Project[] services; public Source[] sources; }
 
 partial class Board {
-    static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
+    static readonly string Root=Path.GetDirectoryName(typeof(Board).Assembly.Location);
     static readonly Encoding Utf8=new UTF8Encoding(false);
+    internal static readonly string BundledNode=Path.Combine(Root,@"runtime\node.exe");
+    internal static readonly string SystemNode=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"nodejs\node.exe");
+#if BUNDLED_NODE
+    internal static readonly string Node=BundledNode;
+#else
     internal static readonly string Node=NodePath();
     static string NodePath(){
         var recorded=Path.Combine(Root,"node.path");
@@ -88,8 +93,9 @@ partial class Board {
             var path=File.ReadAllText(recorded).Trim();
             if(Regex.IsMatch(path,@"\A[A-Za-z]:\\[^""\r\n]*\\node\.exe\z",RegexOptions.IgnoreCase)&&File.Exists(path))return path;
         }
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"nodejs\node.exe");
+        return SystemNode;
     }
+#endif
     static JavaScriptSerializer Json() {return new JavaScriptSerializer {MaxJsonLength=32000000};}
     static string Run(string action,object input=null) {
         // Only fixed verbs go on the command line. Editable fields travel on stdin.
@@ -98,6 +104,8 @@ partial class Board {
             RedirectStandardOutput=true,RedirectStandardInput=true,RedirectStandardError=true,
             StandardOutputEncoding=Utf8,StandardErrorEncoding=Utf8
         };
+        info.EnvironmentVariables.Remove("NODE_OPTIONS");
+        info.EnvironmentVariables.Remove("NODE_PATH");
         using (var proc=Process.Start(info)) {
             var output=proc.StandardOutput.ReadToEndAsync();
             var error=proc.StandardError.ReadToEndAsync();

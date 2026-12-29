@@ -36,7 +36,14 @@ static class WindowsIdentityChecks {
        Check(false,@"node other.js ""C:\Dev Space\Demo\src\demo.mjs""",cwd);
        Check(false,@"node -e hello ""C:\Dev Space\Demo\src\demo.mjs""",cwd);
        Check(false,@"node src/demo.mjs --other",cwd);
+       plan.Exe=Board.BundledNode;
+       Check(true,@"node src/demo.mjs",cwd);
+       Check(true,@"node src/demo.mjs",cwd,Board.SystemNode);
+       Check(false,@"node src/demo.mjs",@"C:\Other",Board.SystemNode);
+       Check(false,@"node src/demo.mjs",cwd,@"C:\Other\node.exe");
        plan.Entry=cwd+@"\node_modules\vite\bin\vite.js";
+       Check(true,@"node node_modules/vite/bin/vite.js --port 8765",cwd,Board.SystemNode);
+       plan.Exe=Board.SystemNode;
        Check(true,@"node node_modules/vite/bin/vite.js --port 8765",cwd);
        Check(true,@"node ""C:\Dev Space\Demo\node_modules\vite\bin\vite.js"" ""C:\Dev Space\Demo"" --host 127.0.0.1 --port 8765 --strictPort");
        Check(false,@"node ""C:\Dev Space\Demo\node_modules\vite\bin\vite.js"" --port 8765",@"C:\Other");

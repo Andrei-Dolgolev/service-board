@@ -61,7 +61,7 @@ export function icon(){
   return Buffer.concat([header,...frames]);
 }
 
-export function build(root=import.meta.dirname,dest=root){
+export function build(root=import.meta.dirname,dest=root,{bundled=false}={}){
   if(process.platform!=='win32'||process.arch!=='x64')throw Error('The desktop app requires x64 Windows and x64 Node.js.');
   const fx=join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319');
   const compiler=join(fx,'csc.exe');
@@ -72,9 +72,10 @@ export function build(root=import.meta.dirname,dest=root){
   writeFileSync(mark,icon());
   execFileSync(compiler,[
     '/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
+    ...(bundled?['/define:BUNDLED_NODE']:[]),
     '/win32icon:'+mark,'/resource:Board.xaml,Board.xaml','/out:'+join(dest,'Service Board.exe'),
     ...refs.map(name=>'/r:'+join(fx,name+'.dll')),...sources
   ],{cwd:root,windowsHide:true,stdio:'inherit'});
-  writeFileSync(join(dest,'node.path'),process.execPath);
+  if(!bundled)writeFileSync(join(dest,'node.path'),process.execPath);
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)build();

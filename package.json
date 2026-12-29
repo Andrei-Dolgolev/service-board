@@ -1,6 +1,6 @@
 {
   "name": "local-service-board",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find and run local services from your agent history. Native Windows desktop and offline CLI.",
   "license": "MIT",
   "type": "module",

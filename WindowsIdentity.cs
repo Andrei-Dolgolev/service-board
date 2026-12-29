@@ -41,7 +41,9 @@ static class WindowsIdentity {
         return !String.IsNullOrEmpty(path)&&Same(path.Replace('/','\\'),expected);
     }
     static bool RuntimeMatches(string image,LaunchPlan plan){
-        if(plan.Node)return Same(Path.GetFileName(image),"node.exe")&&Absolute(image,plan.Exe);
+        // Agents can use the standard system Node even when the board ships its own.
+        if(plan.Node)return Same(Path.GetFileName(image),"node.exe")&&
+            (Absolute(image,plan.Exe)||(Same(plan.Exe,Board.BundledNode)&&Absolute(image,Board.SystemNode)));
         if(!Same(Path.GetFileName(plan.Exe),"python.exe"))return false;
         if(Absolute(image,plan.Exe)||Absolute(image,Path.Combine(Path.GetDirectoryName(plan.Exe),"pythonw.exe")))return true;
         string packages=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"WindowsApps");

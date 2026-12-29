@@ -30,7 +30,10 @@ function shortcut(){
   });
 }
 
+function installed(){return existsSync(marker)?JSON.parse(readFileSync(marker,'utf8')):{};}
+
 function install(){
+  if(installed().channel==='setup')throw Error('Use the Windows installer to update this copy of Service Board.');
   if(process.platform!=='win32'||process.arch!=='x64')throw Error('Desktop installation requires Windows x64.');
   if(dest===root)throw Error('Use build.cmd to build directly in a source checkout.');
   mkdirSync(dest,{recursive:true});
@@ -55,7 +58,8 @@ try{
   if(action==='install'){
     install();
   }else if(action==='open'||action.startsWith('--')&&['--desktop','--cli','--running'].includes(action)){
-    if(!existsSync(exe)||!existsSync(marker)||JSON.parse(readFileSync(marker,'utf8')).version!==pkg.version)install();
+    const current=installed();
+    if(!existsSync(exe)||(current.version!==pkg.version&&current.channel!=='setup'))install();
     const child=spawn(exe,args.filter(a=>['--desktop','--cli','--running'].includes(a)),
       {cwd:dest,detached:true,stdio:'ignore'});
     child.on('error',e=>{console.error(e.message);process.exitCode=1;});

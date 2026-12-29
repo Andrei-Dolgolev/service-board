@@ -1,0 +1,53 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+    paths-ignore: ['README.md', 'docs/**']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release version
+        if: github.ref_type == 'tag'
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag must match package.json' }
+
+      - name: Build with a verified private runtime
+        run: ./packaging/build.ps1
+
+      - name: Check install, desktop, command line, update and uninstall
+        run: ./packaging/test-install.ps1
+
+      - name: Publish the tested installer
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = 'release/ServiceBoard-Setup-x64.exe'
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          @"
+          **[Download Service Board for Windows x64](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/ServiceBoard-Setup-x64.exe)**
+
+          Run the installer and choose **Install**. Node.js is included. No terminal, administrator account or separate build is needed.
+
+          Open **History sources**, choose Codex, Claude Code or Antigravity, then search for a folder or port under **Local services**.
+
+          Close Service Board before upgrading. Existing local history stays on your PC. This installer is unsigned, so Windows may show an unknown publisher warning.
+
+          **SHA-256**
+
+              $sha
+          "@ | Set-Content -Encoding utf8 -LiteralPath release/notes.md
+          gh release create "$env:GITHUB_REF_NAME" "$exe" --verify-tag --latest --title "Service Board $env:GITHUB_REF_NAME for Windows" --notes-file release/notes.md
