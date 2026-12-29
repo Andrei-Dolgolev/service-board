@@ -1,0 +1,267 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+// Geometries share the same 20 x 20 view box in the sidebar and inspector.
+static class Icons {
+    public const string down="M5 8L10 13L15 8";
+    public const string up="M5 12L10 7L15 12";
+    public const string right="M8 5L13 10L8 15";
+    public const string clock="M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10Z M10 5V10L13 12";
+    public const string star="M10 2L12.5 7L18 8L14 12L15 17.5L10 15L5 17.5L6 12L2 8L7.5 7Z";
+    public const string grid="M2 3H8V9H2Z M12 3H18V9H12Z M2 13H8V18H2Z M12 13H18V18H12Z";
+    public const string code="M6 5L2 10L6 15M14 5L18 10L14 15M12 3L8 17";
+    public const string http="M2 6H17L13 2M18 14H3L7 18";
+    public const string tool="M3 3H8V8H3Z M12 12H17V17H12Z M8 5.5H13Q15 5.5 15 7.5V12 M5.5 8V13Q5.5 15 7.5 15H12";
+    public const string attempt="M3.3 7A7.2 7.2 0 1 1 3.3 13 M3 2.8V7.5H7.7 M10 6.5V10.3 M10 13V13.3";
+    public const string archive="M2 3H18V7H2Z M3.5 7V16.5H16.5V7 M8 10.5H12";
+    public const string desktop="M2 3.5H18V14H2Z M10 14V17M6 17H14";
+    public const string cli="M3 5L8 10L3 15 M10 15H17";
+    public const string agent="M4 4H16Q18 4 18 6V12Q18 14 16 14H9L4 17V14Q2 14 2 12V6Q2 4 4 4Z M6 9H6.1M10 9H10.1M14 9H14.1";
+    public const string feed="M4 3A13 13 0 0 1 17 16 M4 8A8 8 0 0 1 12 16 M6 15A1 1 0 1 1 4 15A1 1 0 1 1 6 15Z";
+    public const string work="M3.5 6H16.5Q18 6 18 7.5V15Q18 16.5 16.5 16.5H3.5Q2 16.5 2 15V7.5Q2 6 3.5 6Z M7 6V3.5H13V6 M2 9L10 11L18 9 M10 10.5V12.5";
+    public const string mobile="M6 2H14Q15 2 15 3V17Q15 18 14 18H6Q5 18 5 17V3Q5 2 6 2Z M9 15H11";
+    public const string server="M3 3H17Q18 3 18 4V8Q18 9 17 9H3Q2 9 2 8V4Q2 3 3 3Z M3 11H17Q18 11 18 12V16Q18 17 17 17H3Q2 17 2 16V12Q2 11 3 11Z M5 6H6M5 14H6";
+    public const string map="M2 5L7 2.5L13 5L18 2.5V15L13 17.5L7 15L2 17.5Z M7 2.5V15M13 5V17.5";
+    public const string video="M4 4H16Q18 4 18 6V14Q18 16 16 16H4Q2 16 2 14V6Q2 4 4 4Z M8 7L13 10L8 13Z";
+    public const string globe="M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10Z M2 10H18M10 2Q3.5 10 10 18Q16.5 10 10 2Z";
+    public const string book="M10 5Q6 2 2 4V16Q6 14 10 17Q14 14 18 16V4Q14 2 10 5V17";
+    public const string file="M4 2H12L16 6V18H4Z M12 2V6H16 M7 10H13 M7 13H11";
+    public const string all="M10 2L18 6L10 10L2 6Z M2 10L10 14L18 10 M2 14L10 18L18 14";
+    public static string Agent(string label) {
+        if(label=="")return all;
+        if(label=="Codex Desktop")return desktop;
+        if(label.Contains("CLI"))return cli;
+        return agent;
+    }
+}
+
+public partial class Project {
+    public bool pinned;
+    public Visibility pinVisibility {get{return pinned?Visibility.Visible:Visibility.Collapsed;}}
+    public string title {
+        get {
+            string suffix=" · "+port;
+            return port>0 && name.EndsWith(suffix,StringComparison.Ordinal)?name.Substring(0,name.Length-suffix.Length):name;
+        }
+    }
+    public bool singleSource;
+    public string shortTitle {
+        get {
+
+            if(family=="Docker Compose"&&title.Contains(" · docker compose ")&&!String.IsNullOrEmpty(start))
+                return title.Split('·')[0].Trim()+" · "+start.Split(' ').Last()+" · Docker";
+            if(family=="Dev server"&&title.Contains(" · npm run dev -w "))
+                return title.Split('·')[0].Trim()+" · "+title.Split(' ').Last()+" workspace";
+            if(family=="Dev server"&&title.EndsWith(" · npm run dev"))
+                return title.Split('·')[0].Trim()+" · direct";
+            const string preview=" · HTTP preview";
+            return title.EndsWith(preview)?title.Substring(0,title.Length-preview.Length):title;
+        }
+    }
+    public string portLabel {get{return live!=null&&live.Running?":"+live.Port+"  ":port>0?":"+port+"  ":"";}}
+    public string rowHint {get{return liveHint+name+"\n"+subtitle+"\n"+pathLabel;}}
+    public string rowLine {
+        get {
+            var tail=pathLabel.TrimEnd('\\','/').Split('\\','/').Last();
+            if(singleSource&&tail.Length>0)return tail;
+            string client=agentText=="Codex"?"Unknown client":agentText;
+            if(tail.Length==0||tail.Equals(shortTitle,StringComparison.OrdinalIgnoreCase))return client;
+            return client+"   ·   "+tail;
+        }
+    }
+    public string frequency {get{return visible.Length==0?"":visible.Length+(visible.Length==1?" event":" events");}}
+    public string dateLabel {get;set;}
+    public string glyph {get;set;}
+    public string tone {get;set;}
+    public string tint {get;set;}
+    void SetIcon(string shape,string color,string background) {glyph=shape;tone=color;tint=background;}
+    void Decorate(DateTime date,bool dated) {
+        dateLabel=dated?date.ToString(date.Year==DateTime.Today.Year?"d MMM":"d MMM yyyy",CultureInfo.InvariantCulture):"";
+        var text=(name+" "+family).ToLowerInvariant();
+        if(status=="script")SetIcon(Icons.code,"#336EA9","#E4F0FC");
+        else if(status=="artifact")SetIcon(Icons.file,"#8152A5","#F2EBFA");
+        else if(status=="contact")SetIcon(Icons.http,"#366DB5","#E8F0FB");
+        else if(status=="tool")SetIcon(Icons.tool,"#6E59AC","#F0EBFC");
+        else if(status=="attempt")SetIcon(Icons.attempt,"#996224","#FAEFDC");
+        else if(text.Contains("feed")||text.Contains("news"))SetIcon(Icons.feed,"#13745C","#D5F2E6");
+        else if(text.Contains("dashboard")||text.Contains("admin"))SetIcon(Icons.work,"#3667B0","#DFEAFF");
+        else if(text.Contains("android")||text.Contains("mobile"))SetIcon(Icons.mobile,"#975A18","#FDEED6");
+        else if(text.Contains("map"))SetIcon(Icons.map,"#147486","#DBF1F4");
+        else if(text.Contains("youtube")||text.Contains("video"))SetIcon(Icons.video,"#BC4848","#FBE4E4");
+        else if(text.Contains("docs")||text.Contains("book"))SetIcon(Icons.book,"#805690","#F3E9F8");
+        else if(text.Contains("preview")||text.Contains("http"))SetIcon(Icons.globe,"#28728C","#DEF1F8");
+        else SetIcon(Icons.server,"#6556A3","#EEEAFD");
+    }
+}
+
+partial class Board {
+    static readonly string Preferences=Path.Combine(Root,".local","board-ui.json");
+    public class Options {
+        public string[] pins;
+        public string source;
+        public bool collapsed;
+    }
+    readonly HashSet<string> pins=new HashSet<string>();
+    string lastSource,detailsKey;
+    bool compact,hideCalendar,remember,changingList,shortWindow,calendarOverride;
+    ComboBox sort;
+    static readonly string[] sections={"Local services","Scripts & files","HTTP responses","MCP tools","Launch attempts","Review due","Archive","Pinned"};
+    static readonly string[] symbols={Icons.grid,Icons.code,Icons.http,Icons.tool,Icons.attempt,Icons.clock,Icons.archive,Icons.star};
+    bool InSection(Project p,int i) {
+        return i==7?p.pinned&&p.state!="archived":i==5?p.Due:Category(p)==i;
+    }
+    void LoadOptions() {
+        try {
+            if(!File.Exists(Preferences)||new FileInfo(Preferences).Length>1048576)return;
+            var saved=Json().Deserialize<Options>(File.ReadAllText(Preferences,Utf8));
+            pins.UnionWith(saved.pins??new string[0]);
+            lastSource=saved.source;
+            hideCalendar=saved.collapsed;
+        }catch(Exception){Text("Status","Could not load view preferences.");}
+    }
+    void StoreOptions() {
+        if(!remember)return;
+        try {
+            var saved=new Options{pins=pins.ToArray(),source=lastSource,collapsed=hideCalendar};
+            Directory.CreateDirectory(Path.GetDirectoryName(Preferences));
+            var temp=Preferences+"."+System.Diagnostics.Process.GetCurrentProcess().Id+".tmp";
+            File.WriteAllText(temp,Json().Serialize(saved),Utf8);
+            if(File.Exists(Preferences))File.Replace(temp,Preferences,null);
+            else File.Move(temp,Preferences);
+        }catch(Exception){Text("Status","Could not save your view preferences. Changes are temporary.");}
+    }
+    void TogglePin() {
+        if(Current==null)return;
+        string id=Current.id;
+        if(Current.state=="archived")return;
+        if(!pins.Remove(id))pins.Add(id);
+        StoreOptions();
+        RefreshMenus(false);
+    }
+    void CalendarLayout() {
+        bool hidden=hideCalendar||shortWindow&&!calendarOverride;
+        Show("Calendar",!hidden);
+        Show("Legend",!hidden&&!compact&&day=="");
+        Btn("Collapse").Tag=hidden?Icons.down:Icons.up;
+        Btn("Collapse").ToolTip=hidden?"Show activity calendar":"Hide activity calendar";
+        Get<Border>("ActivityPanel").Padding=new Thickness(compact?11:16,hidden?5:9,compact?11:16,hidden?5:10);
+    }
+    void Layout(double width,double height) {
+        compact=width<1060;
+        bool low=height<725;
+        shortWindow=low;
+        Get<ColumnDefinition>("RailWidth").Width=new GridLength(compact?188:width<1210?202:220);
+        bool dense=height<785;
+        filter.Tag=provider.Tag=height<655?27.0:dense?31.0:36.0;
+        filter.FontSize=provider.FontSize=compact?12:13;
+        Get<StackPanel>("BrandBox").Height=low?58:70;
+        Get<Border>("RailRule").Margin=dense?new Thickness(10,9,10,9):new Thickness(10,17,10,17);
+        Get<TextBlock>("LibCaption").Margin=dense?new Thickness(11,3,0,3):new Thickness(11,12,0,7);
+        Get<TextBlock>("AgentCaption").Margin=new Thickness(11,0,0,dense?3:7);
+        Get<Border>("SourceFooter").Padding=dense?new Thickness(0,6,0,7):new Thickness(0,10,0,14);
+        Get<TextBlock>("Brand").FontSize=compact?16:19;
+        int pad=compact?12:width<1210?19:24;
+        Get<Border>("PageHeader").Padding=new Thickness(pad,low?9:15,pad,low?9:15);
+        Get<Grid>("WorkArea").Margin=new Thickness(pad,0,pad,0);
+        Get<DockPanel>("FolderBar").Margin=new Thickness(0,low?8:16,0,low?8:14);
+        Get<Border>("ActivityPanel").Margin=new Thickness(0,0,0,low?8:14);
+        Get<StackPanel>("Inspector").Margin=new Thickness(compact?13:19,low?12:18,compact?11:17,14);
+        Get<TextBlock>("ListTitle").FontSize=compact?21:25;
+        Get<TextBlock>("Title").FontSize=compact?18:21;
+        Get<TextBlock>("Hint").Text=compact?"Search activity":"Search services, files, folders or ports";
+        scope.Width=compact?195:Math.Min(380,width*.28);
+        Btn("Refresh").Content=compact?null:"Scan";
+        Btn("New").Content=compact?"Add":"Add service";
+        Show("KeyTip",!compact&&query.Text.Length==0);
+        CalendarLayout();
+    }
+    bool HasFolder { get{return Has(scope.Text)&&scope.Text!=AllFolders;} }
+    bool Filtered { get{return Has(query.Text)||SelectedSource!=null||year.SelectedIndex>0||HasFolder||day!="";} }
+    void ResetFilters() {
+        updating=true;
+        query.Clear();day="";scope.Text=AllFolders;children.IsChecked=true;
+        if(year.Items.Count>0)year.SelectedIndex=0;
+        if(provider.Items.Count>0)provider.SelectedIndex=0;
+        updating=false;preferred="";lastSource=null;StoreOptions();QueryChanged();query.Focus();
+    }
+    void EmptyState(bool empty) {
+        Show("ListEmpty",empty);
+        if(empty)Text("ListEmpty","No matching activity");
+        if(!empty)return;
+        if(manualOnly){
+            Text("EmptyHeading","No matching manual services");
+            Text("EmptyHint","Choose All services to return to the full list.");
+            Btn("EmptyReset").Content="All services";return;
+        }
+        if(liveOnly){
+            Text("EmptyHeading",Filtered?"No matching service":"No verified services running");
+            Text("EmptyHint","Choose All services to start one. Busy ports without a verified owner stay out of this view.");
+            Btn("EmptyReset").Content="All services";return;
+        }
+        var section=filter.SelectedIndex;
+        Text("EmptyHeading",Filtered?"No matching activity":section==7?"Keep a service here":section==5?"All caught up":"No activity yet");
+        Text("EmptyHint",Filtered?"Try fewer words, another agent or a wider date range.":
+            section==7?"Select the star beside a service or file to pin it here.":section==5?"Use Review in a week on any item to revisit it here.":
+            section==6?"Archived items will appear here.":"Check the connected sources, or scan again after your next session.");
+        Btn("EmptyReset").Content=Filtered?"Reset filters":section>=5?"Show local services":"History sources";
+    }
+    void CopyText(string value, string message) {
+        try{if(!Has(value))return;Clipboard.SetText(value);Text("Status",message);}
+        catch(Exception e){Error(e);}
+    }
+    static string SourceTitle(string name,List<string> names) {
+        if(name=="")return "All sources";
+        if(name=="Codex")return "Codex (unknown)";
+        var shortName=name.Replace(" · Ubuntu","");
+        return name!=shortName&&names.Contains(shortName)?name:shortName;
+    }
+    static T Descendant<T>(DependencyObject root) where T:DependencyObject {
+        if(root is T)return (T)root;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+            var match=Descendant<T>(VisualTreeHelper.GetChild(root,i));
+            if(match!=null)return match;
+        }
+        return null;
+    }
+    void WireWorkspace(){
+        sort=Get<ComboBox>("Sort");
+        filter.ItemsSource=sections.Select((name,i)=>new SourceChoice{Name=name,Title=name,Icon=symbols[i]}).ToArray();
+        filter.SelectedIndex=0;
+        sort.SelectionChanged+=delegate{if(!updating){preferred="";monthLimit=2;Refilter();}};
+        Btn("Pin").Click+=delegate{TogglePin();};
+        Btn("ClearQuery").Click+=delegate{query.Clear();query.Focus();};
+        Btn("Reset").Click+=delegate{ResetFilters();};
+        Btn("EmptyReset").Click+=delegate{
+            if(liveOnly||manualOnly){manualOnly=liveOnly=false;AttachLive();ResetFilters();}
+            else if(Filtered)ResetFilters();
+            else if(filter.SelectedIndex>=5)filter.SelectedIndex=0;
+            else ShowSources();
+        };
+        Btn("Collapse").Click+=delegate{hideCalendar=Get<StackPanel>("Calendar").Visibility==Visibility.Visible;calendarOverride=true;CalendarLayout();StoreOptions();};
+        Btn("CopyAddress").Click+=delegate{if(Current!=null)CopyText(LinkFor(Current)??Current.url,"Address copied");};
+        Btn("Copy").Click+=delegate{if(Current!=null)CopyText(Current.start,"Instructions copied");};
+        Btn("CopyPath").Click+=delegate{if(Current!=null)CopyText(Current.artifact,"File path copied");};
+        w.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.F&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)){ResetFilters();e.Handled=true;}
+            else if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){query.Focus();query.SelectAll();e.Handled=true;}
+            else if(e.Key==Key.D&&Keyboard.Modifiers==ModifierKeys.Control){TogglePin();e.Handled=true;}
+            else if(e.Key==Key.F5){Reload(true);e.Handled=true;}
+            else if(e.Key==Key.Escape&&query.IsKeyboardFocusWithin&&query.Text.Length>0){query.Clear();e.Handled=true;}
+            else if(e.Key==Key.Down&&query.IsKeyboardFocusWithin&&Current!=null){
+                list.ScrollIntoView(Current);list.UpdateLayout();
+                var item=list.ItemContainerGenerator.ContainerFromItem(Current) as ListBoxItem;
+                if(item!=null)item.Focus();else list.Focus();
+                e.Handled=true;
+            }
+        };
+        ((FrameworkElement)w.Content).SizeChanged+=(s,e)=>Layout(e.NewSize.Width,e.NewSize.Height);
+    }
+}

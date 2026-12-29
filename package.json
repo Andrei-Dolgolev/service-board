@@ -1,0 +1,71 @@
+{
+  "name": "local-service-board",
+  "version": "0.1.0",
+  "description": "Find and run local services from your agent history. Native Windows desktop and offline CLI.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "service-board": "cli.mjs"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test",
+    "start": "node cli.mjs",
+    "test:windows": "test-runtime.cmd && test-ui.cmd"
+  },
+  "files": [
+    "cli.mjs",
+    "board.mjs",
+    "board.cmd",
+    "build.mjs",
+    "build.cmd",
+    "Board.xaml",
+    "setup-funes.ps1",
+    "setup-process-tools.ps1",
+    "process-tools.txt",
+    "README.md",
+    "LICENSE",
+    "Board.cs",
+    "Activity.cs",
+    "Dialogs.cs",
+    "Shell.cs",
+    "Runtime.cs",
+    "Ubuntu.cs",
+    "Coverage.cs",
+    "LiveBoard.cs",
+    "WindowsFolder.cs",
+    "WindowsIdentity.cs",
+    "Launchers.cs",
+    "Compose.cs",
+    "UbuntuApps.cs",
+    "lib/activity.mjs",
+    "lib/agy.mjs",
+    "lib/catalog.mjs",
+    "lib/codex-db.mjs",
+    "lib/coverage.mjs",
+    "lib/desktop.mjs",
+    "lib/events.mjs",
+    "lib/funes.mjs",
+    "lib/history.mjs",
+    "lib/hooks.mjs",
+    "lib/launch.mjs",
+    "lib/origin.mjs",
+    "lib/search.mjs",
+    "lib/sources.mjs",
+    "lib/tasks.mjs",
+    "lib/usage.mjs",
+    "lib/visits.mjs",
+    "lib/ubuntu-apps.py"
+  ],
+  "keywords": [
+    "developer-tools",
+    "windows",
+    "localhost",
+    "codex",
+    "claude-code",
+    "wsl"
+  ]
+}
