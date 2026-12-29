@@ -12,7 +12,7 @@ build(root,app,{bundled:true});
 
 // Never copy the checkout or a user installation wholesale.
 for(const file of pkg.files){
-  if(!/^(?:lib\/[\w-]+\.(?:mjs|py)|board\.(?:mjs|cmd)|setup-(?:process-tools|funes)\.ps1|process-tools\.txt|LICENSE)$/.test(file))
+  if(!['skills/service-board/SKILL.md','skills/service-board/agents/openai.yaml'].includes(file) && !/^(?:lib\/[\w-]+\.(?:mjs|py)|board\.(?:mjs|cmd)|setup-(?:process-tools|funes)\.ps1|process-tools\.txt|LICENSE)$/.test(file))
     continue;
   const output=join(app,file);
   mkdirSync(dirname(output),{recursive:true});

@@ -338,7 +338,8 @@
     </StackPanel>
     <Border Name="SourceFooter" DockPanel.Dock="Bottom" Margin="14,0" BorderBrush="{StaticResource line}" BorderThickness="0,1,0,0" Padding="0,10,0,14">
      <StackPanel>
-      <Button Name="Sources" Tag="M3 5A7 2.5 0 1 1 17 5A7 2.5 0 1 1 3 5 M3 5V15A7 2.5 0 0 0 17 15V5 M3 10A7 2.5 0 0 0 17 10" Style="{StaticResource ghost}" Content="History sources" HorizontalAlignment="Left"/>
+      <Button Name="Rediscover" Content="Rediscover" Tag="M4 5L2 2V8H8 M3 8A7.5 7.5 0 1 1 3 13 M10 6V10L13 12" Style="{StaticResource ghost}" HorizontalAlignment="Left" ToolTip="Browse past workflows and services by what they produced."/>
+     <Button Name="Sources" Tag="M3 5A7 2.5 0 1 1 17 5A7 2.5 0 1 1 3 5 M3 5V15A7 2.5 0 0 0 17 15V5 M3 10A7 2.5 0 0 0 17 10" Style="{StaticResource ghost}" Content="History sources" HorizontalAlignment="Left"/>
       <TextBlock Name="Connected" Text="Reading index…" Foreground="{StaticResource muted}" Margin="8,2,0,2" FontSize="12" TextWrapping="Wrap"/>
      </StackPanel>
     </Border>
@@ -400,7 +401,7 @@
      <DockPanel DockPanel.Dock="Bottom" Height="34">
       <Button Name="Schedules" Tag="M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10Z M10 5V10L13 12" Content="Schedule sources" Style="{StaticResource quiet}" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="See which local schedulers were checked and whether their schedules were available." Visibility="Collapsed"/>
       <Button Name="DatasetCoverage" Visibility="Collapsed" Tag="M3 5C3 1 17 1 17 5V15C17 19 3 19 3 15Z M3 5C3 9 17 9 17 5M3 10C3 14 17 14 17 10" Content="Dataset coverage" Style="{StaticResource quiet}" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="See what the scan found, review inferred files or rescan local history."/>
-      <Button Name="Coverage" Tag="M2 11H5L8 4L12 16L15 9H18" Content="Check history coverage" Style="{StaticResource quiet}" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="Compare all available sessions with indexed services by month. Includes every source."/>
+      <Button Name="Coverage" Tag="M2 11H5L8 4L12 16L15 9H18" Content="Discovery diagnostics" Style="{StaticResource quiet}" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="Check for missing sessions, unmatched commands and gaps by source."/>
       <TextBlock Name="Status" Text="Reading the local index…" FontSize="12" VerticalAlignment="Center" Foreground="#607380" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
      </DockPanel>
      <Button Name="BackToActivity" Style="{StaticResource quiet}" Tag="M9 4L3 10L9 16 M3 10H17" Padding="4,4" DockPanel.Dock="Top" Margin="0,8,0,-10" HorizontalAlignment="Left" Visibility="Collapsed" ToolTip="Return to the same activity and filters   (Alt + Left)"/>
@@ -466,9 +467,10 @@
       <DockPanel>
        <DockPanel DockPanel.Dock="Top" Margin="3,0,12,4">
         <ComboBox Name="DayCategory" AutomationProperties.Name="Activity category" DockPanel.Dock="Right" MinWidth="145" Padding="8,4"/>
+        <ComboBox Name="FeedOrder" AutomationProperties.Name="Project order" DockPanel.Dock="Right" FontSize="12" Width="136" Padding="6,4" Margin="0,0,10,0" ToolTip="Order projects within each month"/>
         <Button Name="FeedEvents" DockPanel.Dock="Right" Content="All events" Margin="4,0,12,0" FontSize="12" Padding="8,5" ToolTip="Show each record in time order"/>
         <Button Name="FeedGrouped" DockPanel.Dock="Right" Content="By project" FontSize="12" Padding="8,5" ToolTip="Group work by project during each month or selected day"/>
-        <TextBlock Name="FeedHeading" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Name="FeedHeading" Margin="0,0,10,0" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
        </DockPanel>
        <Grid>
         <StackPanel Name="FeedEmpty" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="380">

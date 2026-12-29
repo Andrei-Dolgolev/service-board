@@ -43,6 +43,10 @@ const help=[
   '  board find --agent desktop|cli      Filter by Codex client, or give another source name',
   '  board find --tools|--http|--attempts|--all    Other activity views',
   '  board recall WORDS                  Funes search over local launches, scripts and files',
+  '  board lookup WORDS                  Read-only agent search. No scan or raw history',
+  '  board mcp                           Serve two read-only tools on standard input and output',
+  '  board agent-config [codex|wsl]      Print a local MCP configuration',
+  '  board diagnostics [--json]          Inspect command coverage and possible missed launches',
   '  board coverage [--json]             Compare agent records with recovered service history',
   '  board sync                          Recheck connected sources',
   '  board sync --rescan-datasets        Rebuild dataset evidence from connected histories',
@@ -167,10 +171,12 @@ async function run(db,history) {
     if(!result.ok)process.exitCode=1;
     return console.log(JSON.stringify(result));
   }
-  if(!inventory && verb==='coverage'){
+  if(!inventory && ['coverage','diagnostics'].includes(verb)){
     const report=await coverage(db,history);
     if(args.includes('--json'))return console.log(JSON.stringify(report));
     console.log(report.summary);
+    console.log(report.commands+' dated commands checked · '+report.library.workflows+' workflows · '+report.library.scripts+' scripts and files');
+    for(const g of report.signals)console.log([g.latest,g.source,g.family+' × '+g.count,g.reason].join(' · '));
     for(const row of report.sources)console.log([row.label,row.status,row.first,row.last,row.note].filter(Boolean).join(' · '));
     for(const row of report.months.filter(r=>r.source==='All sources'))
       console.log([row.month,row.records+' sessions',row.services+' services',row.events+' events',row.gap].filter(Boolean).join(' · '));
@@ -343,7 +349,10 @@ async function checkActivity(db,history,id){
 }
 try {
   if (['help','--help','-h'].includes(verb)) console.log(help);
-  else if (verb==='open') {
+  else if (!inventory && ['mcp','lookup','agent-config'].includes(verb)) {
+    const {agentCommand}=await import('./lib/mcp.mjs');
+    await agentCommand(verb,args,cli,stateDir);
+  } else if (verb==='open') {
     const child=spawn(join(app,'Service Board.exe'),args.filter(a=>['--desktop','--cli','--running','--workflows','--datasets','--activity'].includes(a)),{cwd:app,detached:true,stdio:'ignore'});
     child.on('error',()=>{console.error('Build the Windows app with build.cmd first.');process.exitCode=1;});
     child.unref();

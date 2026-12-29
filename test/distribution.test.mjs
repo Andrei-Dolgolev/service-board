@@ -13,7 +13,7 @@ test('package is an explicit, source-only list with every build input',()=>{
   for(const name of [...sources,'lib/ubuntu-apps.py','Board.xaml','build.mjs','cli.mjs','board.mjs'])
     assert.ok(files.includes(name),name);
   for(const name of files){
-    assert.match(name,/^(?:lib\/)?[\w-]+(?:\.[\w-]+)?$/);
+    if(!["skills/service-board/SKILL.md","skills/service-board/agents/openai.yaml"].includes(name))assert.match(name,/^(?:lib\/)?[\w-]+(?:\.[\w-]+)?$/);
     assert.doesNotMatch(name,/(starter|\.local|node\.path|\.(ico|exe|sqlite|log|env|db|bin)$)/i);
     assert.ok(existsSync(join(root,name)),name);
   }

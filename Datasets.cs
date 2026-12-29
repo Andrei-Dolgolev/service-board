@@ -106,7 +106,7 @@ partial class Board {
     void ShowDatasetFilters(int discovered,int pending){
         Show("DatasetFilters",OnDatasets);
         Show("DatasetCoverage",OnDatasets);
-        Btn("Coverage").Content=OnDatasets?"History coverage":"Check history coverage";
+        Btn("Coverage").Content=OnDatasets?"Diagnostics":"Discovery diagnostics";
         if(!OnDatasets)return;
         DatasetFilterButton("DatasetAll",DatasetQuality.All,"All",discovered+pending);
         DatasetFilterButton("DatasetDiscovered",DatasetQuality.Discovered,"Discovered",discovered);

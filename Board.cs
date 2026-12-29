@@ -651,7 +651,7 @@ partial class Board {
         Show("WorkflowFilter",OnWorkflows);
         Show("LiveOnly",!OnWorkflows);
         Show("Schedules",OnWorkflows);
-        Show("Coverage",!OnWorkflows);
+        Show("Coverage",true);
         Text("AgentCaption",OnWorkflows?"Sources":"Agents");
         SearchHint();
         if(changedCategory){workflowFilter.SelectedIndex=0;ResetDatasetFilters();}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Service Board"
+  short_description: "Rediscover local work from your coding agents"
+  default_prompt: "Use $service-board to find an earlier workflow by the file it produced."

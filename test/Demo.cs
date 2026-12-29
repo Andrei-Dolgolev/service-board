@@ -23,6 +23,7 @@ partial class Board {
         var titles=new[]{"Newsletter archive","Weekly traffic report","Product catalog","Podcast transcripts",
             "Thumbnail generator","Inventory export","Release notes","Map tiles"};
         var sources=new[]{agents[0],agents[1],scheduler,agents[2],agents[3],scheduler,agents[0],agents[1]};
+        var outputs=new[]{"articles.xml","traffic.csv","products.sqlite","episodes.json","thumbnails.html","inventory.tsv","changes.md","map.html"};
         var random=new Random(731);
         for(int i=0;i<titles.Length;i++){
             bool timed=sources[i]==scheduler;
@@ -45,6 +46,7 @@ partial class Board {
                 events.Add(last);
             }
             AddEvents(row,events);
+            row.workflow.outputs=new[]{Path.Combine(dir,outputs[i])};
             if(i==0){
                 row.workflow.scripts=new[]{dir+@"\gather.py",dir+@"\publish.py"};
                 row.workflow.outputs=new[]{dir+@"\reports\articles.xml",dir+@"\reports\index.html"};
@@ -189,6 +191,38 @@ partial class Board {
         Preview(680,890,"guide.png",guide,true);
 
         guide.Close();
+
+        var rediscover=BuildRediscover();
+        var sort=FormBody(rediscover).Children.OfType<DockPanel>().Single().Children.OfType<ComboBox>().Last();
+        sort.SelectedIndex=1;
+        Preview(785,932,"rediscover.png",rediscover,true);
+        rediscover.Close();
+
+        // Never render the developer's local Node or installation path.
+        var access=BuildAgentSetup();
+        var settings=Descendant<TextBox>(FormBody(access));
+        const string example=@"C:\Users\Demo\AppData\Local\Programs\Service Board\";
+        settings.Text="[mcp_servers.service_board]\ncommand = "+Json().Serialize(example+@"runtime\node.exe")+
+            "\nargs = "+Json().Serialize(new[]{"--no-warnings",example+"board.mjs","mcp"});
+        Preview(735,535,"agent-access.png",access,true);
+        access.Close();
+
+        var report=new CoverageReport{first="2026-10-03",firstService="2026-10-04",last="2026-12-16",lastService="2026-12-16",records=58,
+            library=new LibraryCounts{services=12,workflows=8,scripts=39,attempts=2},
+            sources=new[]{
+                new CoverageRow{label=agents[0],status="Connected",records=35,commands=280,services=7,events=44,pending=2,
+                    first="2026-10-03",last="2026-12-16",firstService="2026-10-04",lastService="2026-12-16",note="2 pending"},
+                new CoverageRow{label=agents[1],status="Connected",records=23,commands=163,services=5,events=15,candidates=1,
+                    first="2026-10-07",last="2026-12-15",firstService="2026-10-09",lastService="2026-12-15",note="1 unmatched signal"}},
+            signals=new[]{new Signal{source=agents[1],latest="2026-12-10",month="2026-12",count=1,family="Web dev server",reason="No matching service"}},
+            months=new[]{
+                new CoverageRow{source="All sources",month="2026-10",commands=101,records=14,services=6,events=13},
+                new CoverageRow{source="All sources",month="2026-11",commands=184,records=23,services=9,events=28},
+                new CoverageRow{source="All sources",month="2026-12",commands=158,records=21,services=7,events=18,pending=2,candidates=1,gap="2 pending · 1 unmatched signal"}}};
+        var diagnostics=BuildCoverageDialog(Json().Serialize(report));
+        Preview(880,1110,"diagnostics.png",diagnostics,true);
+        diagnostics.Close();
+
         // Use fictional local session identifiers only in the documentation fixture.
         int exampleId=0;
         foreach(var entry in rows.SelectMany(p=>p.uses)){

@@ -15,7 +15,7 @@ partial class Board {
         app.purpose="Preview this week's newsletter before publication.";
         states[app.id]=new LiveState{Port=5173,Label="Stopped",Note="No listener on port 5173."};
         job.workflow=new WorkflowInfo{kind="once",state="completed",scripts=new[]{folder+@"\publish.py"}};
-        job.family="Workflow";job.start="";
+        job.family="Workflow";job.start="";job.workflow.outputs=new[]{folder+@"\articles.xml",folder+@"\index.html"};
         var launch=ActivityUse(app,when,codex,"Launched a preview");
         var check=ActivityUse(app,when.AddMinutes(-5),claude,"Checked the preview");
         var run=ActivityUse(job,when.AddHours(-1),codex,"publish.py · Completed");
@@ -78,13 +78,16 @@ partial class Board {
         int extra=0;
         foreach(var name in new[]{"reports","app-status","lab-notes","daily-planner","team-wiki","bike-map","field-notes","link-archive","analytics"}){
             var other=Sample(name,"script",claude,@"D:\Demo\"+name,when.Year);
-            var runList=Enumerable.Range(0,12-extra).Select(i=>ActivityUse(other,when.AddMinutes(-i*22),claude,"Ran export")).ToArray();
+            var runList=Enumerable.Range(0,12-extra).Select(i=>ActivityUse(other,when.AddMinutes((name=="analytics"?5:0)-i*22),claude,"Ran export")).ToArray();
             ActivityHistory(other,runList);items.Add(other);extra++;
         }
         var inside=ExampleDataset("Export file","CSV",folder+@"\reports\digest.csv",4,"CSV",1);
         ActivityHistory(inside,ActivityUse(inside,when,claude,"Output target"));items.Add(inside);
         input.services=items.ToArray();
         Apply(input,false);
+        if(lines().First(r=>r.Kind=="Folder").Title!="Demo/analytics"||!lines().First(r=>r.Kind=="Folder").Contents.Contains("May 4"))
+            throw new Exception("Recent work should appear first, with its date.");
+        feedOrder.SelectedIndex=1;
         capture("projects",1270,882);
         var top=lines().First(r=>r.Kind=="Folder");
         if(top.Meta!="57 events"||top.Title!="Demo/newsletter"||lines().Count(r=>r.Kind=="Folder")!=8||
@@ -115,6 +118,30 @@ partial class Board {
         Btn("BackToActivity").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!InFeed||day!="2026-05-03"||lines().Count(l=>l.Kind=="Folder")!=1)
             throw new Exception("Back failed to restore the project's original day.");
+        feedOrder.SelectedIndex=0;
+        var past=BuildRediscover();
+        Preview(785,705,"synthetic-rediscover.png",past);
+        var mode=Descendant<ComboBox>(FormBody(past));
+        mode.SelectedIndex=1;
+        if(!FormBody(past).Children.OfType<StackPanel>().Last().Children.OfType<Border>().Any())
+            throw new Exception("Rediscover must surface a recorded service.");
+        past.Close();
+        var setup=BuildAgentSetup();
+        var client=Descendant<ComboBox>(FormBody(setup));
+        var configBox=Descendant<TextBox>(FormBody(setup));
+        if(!configBox.Text.Contains("mcp_servers.service_board"))throw new Exception("Missing Codex connection settings.");
+        client.SelectedIndex=2;
+        if(!configBox.Text.Contains("/mnt/")||!configBox.Text.Contains("mcpServers"))throw new Exception("Missing Ubuntu connection settings.");
+        setup.Close();
+        var report=new CoverageReport{first="2026-03-05",firstService="2026-05-04",records=23,
+            library=new LibraryCounts{services=2,scripts=15,workflows=7,attempts=1},
+            sources=new[]{new CoverageRow{label=claude,records=23,status="Connected",commands=163,services=2,first="2026-03-05",last="2026-05-04",events=4,candidates=1}},
+            signals=new[]{new Signal{source=claude,latest="2026-05-03",month="2026-05",count=1,family="Web dev server",reason="No matching service"}},
+            months=new[]{new CoverageRow{source="All sources",month="2026-05",commands=163,records=23,events=4,services=2,pending=2,candidates=1,gap="2 pending · 1 unmatched signal"}}};
+        var diag=BuildCoverageDialog(Json().Serialize(report));
+        Preview(880,820,"synthetic-diagnostics.png",diag);
+        CheckDialog(diag);
+        Console.WriteLine("Passed rediscovery, project ranking and discovery diagnostics.");
         Console.WriteLine("Passed full-width summaries, session isolation, file search, event drilldown and day restoration.");
     }
 }

@@ -8,7 +8,7 @@ On the welcome screen, connect **Codex**, **Claude Code** or **Antigravity**. Fo
 
 - **Local services** opens first. Filter by agent or folder, click a day on the calendar, or type part of a command. Codex Desktop and CLI activity can be filtered separately when the session identifies its client.
 - **Scripts & files** tracks script runs and output paths. Tool calls, HTTP requests and unconfirmed launches have separate views.
-- **Check history coverage** compares available session records with indexed launches. An empty day can indicate a missing or unsupported log.
+- **Discovery diagnostics** compares available session records with indexed launches. An empty day can indicate a missing or unsupported log.
 
 ![First launch with agent connections and a folder picker](images/onboarding.png)
 
@@ -41,6 +41,39 @@ Select **Guide** beside **Library** for this explanation inside the app. A singl
 | **Pinned** | Starred items, also available in their original categories. |
 
 ![Library guide with the daily activity view](images/guide.png)
+
+## Rediscover earlier work
+
+Choose **Rediscover** above **History sources**. Browse dated workflows or services across the entire library, oldest activity first. Outputs such as a feed or a report can be easier to recognize than a project name. Use **View workflow** or **View service** to inspect a match. This opens the item without running it.
+
+In **All activity → By project**, choose **Recently active** to put the last project you touched at the top of each month. **Most events** ranks projects by volume. The green bars always show relative event counts.
+
+![Earlier workflows with their recorded outputs, dates, and sources](images/rediscover.png)
+
+## Discovery diagnostics
+
+Open **Discovery diagnostics** at the bottom of the window. Filter by source and year to compare dated commands, indexed service events, pending transcripts and possible missing launches. The all-years view also counts workflows, scripts and files, and unconfirmed launches. Use **Scan** to catch up with pending records. Check **History sources** if a folder is missing or unreadable.
+
+Each unmatched group shows a launcher family, history source, most recent date, count and reason. Use the date in **All activity** and inspect **Launch attempts**. These are clues. For example, a development command may have exited without a server ever starting. The diagnostic report includes neither command bodies nor transcript paths.
+
+The independent command check samples recognizable launches in completed Codex command database records and inspects up to 96 MiB of Claude Code or Antigravity transcripts per source. It uses a maximum of 250,000 Codex database rows per source. Codex transcript-only history still contributes to session and service counts. Unsupported syntax, missing logs and earlier snapshots can leave gaps even with zero unmatched signals. One command is not equivalent to one launch.
+
+![Discovery diagnostics shows pending files and a possible missing launch by month](images/diagnostics.png)
+
+## Connect a coding agent
+
+Use **History sources → Agent access**. Choose your client and copy the generated configuration. It includes local paths, so keep it private.
+
+- **Codex on Windows**. Add the generated section once to your user `config.toml` and restart Codex.
+- **Claude Code**. Save the generated JSON as `board-mcp.json` in a private folder and start a session there with `claude --mcp-config board-mcp.json`. Choose the Ubuntu option when running Claude in WSL with the standard Windows drive mounts.
+
+![Agent access with a fictional installation path. Use the configuration generated on your own PC.](images/agent-access.png)
+
+Try asking *Did we ever build an RSS feed? Which scripts produced it?* The local MCP process uses standard input and output and exits with the client. No network listener or background service is installed. Remove the configuration to disconnect. The optional [Service Board skill](../skills/service-board/SKILL.md) helps clients use the two tools. The MCP connection works without the skill.
+
+**What is shared.** `search_board` searches names, output filenames, script filenames, file formats and recorded ports. All terms must match. It returns up to ten results. `get_item` returns details for a recent result in that process. The index is read-only. The tools do not scan folders, open datasets or transcripts, return launch commands, or start and schedule work. Names, file basenames, dates and outcomes may be sensitive and can reach your chosen agent provider. Only connect trusted clients. Records can be stale. Review the current files in the desktop app before taking action.
+
+The installed `board.cmd` supports `lookup WORDS` for a read-only search, `diagnostics --json` for a coverage check, `agent-config codex`, `agent-config claude`, `agent-config wsl` and `mcp` for a stdio connection. Configuration points at the board that generated it. Regenerate after moving the app.
 
 ## See what agents worked on
 
@@ -157,7 +190,8 @@ Set-Location "$env:LOCALAPPDATA\Programs\Service Board"
 .\board.cmd sync --rescan-datasets
 .\board.cmd find --scheduled
 .\board.cmd open --workflows
-.\board.cmd coverage
+.\board.cmd diagnostics --json
+.\board.cmd lookup feed
 .\board.cmd open --running
 ~~~
 
@@ -169,7 +203,7 @@ For a custom source, replace the example folder with your own.
 
 ## Privacy
 
-Service Board works with local files. It does not need an agent account login, cloud database or background web server. The default setup connects no sources and installs no agent hooks.
+Service Board works with local files. It does not need an agent account login, cloud database or background web server. The default setup connects no sources and installs no agent hooks. If you enable [agent access](#connect-a-coding-agent), your client can send search results to its AI provider. Keep the generated configuration private and out of shared repositories.
 
 The local `.local` directory can contain sensitive paths, normalized commands, timestamps, short reasons, source references, session IDs, transcript paths, search data and launch receipts. Keep it private. Disconnecting a source stops future scans and **keeps previously indexed entries**. Review screenshots and exports before sharing them.
 

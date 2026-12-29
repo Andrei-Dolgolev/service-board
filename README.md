@@ -1,83 +1,81 @@
 # Service Board
 
-**Find the dashboard your agent started last week, the script that built it and the session where it happened.**
+**Find the dashboard, feed, or script your coding agent built, even if you’ve forgotten its name.**
 
-Service Board is a Windows app that searches local history from Codex, Claude Code and Antigravity. Open a service, repeat a workflow or explore a dataset without digging through old chats.
+Service Board is a Windows app that searches the local history of Codex, Claude Code, and Antigravity. Browse past work by project or output, reopen a service, or ask a new agent to find it.
 
 [![Download Service Board for Windows x64](docs/images/download-windows.svg)](https://github.com/Andrei-Dolgolev/service-board/releases/latest/download/ServiceBoard-Setup-x64.exe)
 
-[Version 0.8.0 and SHA-256](https://github.com/Andrei-Dolgolev/service-board/releases/tag/v0.8.0) · [User guide](docs/guide.md) · [Build from source](docs/development.md)
+[Release 0.9.0 and SHA-256](https://github.com/Andrei-Dolgolev/service-board/releases/tag/v0.9.0) · [User guide](docs/guide.md) · [Build from source](docs/development.md)
 
 ## Get started
 
-1. **Install.** Download [ServiceBoard-Setup-x64.exe](https://github.com/Andrei-Dolgolev/service-board/releases/download/v0.8.0/ServiceBoard-Setup-x64.exe) and choose **Install**. Node.js is included. You don’t need a terminal or administrator account.
-2. **Connect your history.** Choose **Connect Codex**, **Connect Claude Code** or **Connect Antigravity**. For Ubuntu on WSL or a custom history location, use **Choose folder**.
-3. **Find your work.** Open **All activity** to browse by project. If you remember a name, file or port, type it in the search bar and press **Enter**.
+1. Download [ServiceBoard-Setup-x64.exe](https://github.com/Andrei-Dolgolev/service-board/releases/download/v0.9.0/ServiceBoard-Setup-x64.exe) and choose **Install**. The installer includes Node.js. You don’t need a terminal or administrator account.
+2. Connect **Codex**, **Claude Code**, or **Antigravity**. For Ubuntu on WSL or a different history location, use **Choose folder**.
+3. Open **Rediscover** to browse earlier work, or search for a word, filename, or port. The first scan can take several passes.
 
-**Upgrading?** Close Service Board and run the installer. Your local index stays on your PC. The installer is unsigned, so Windows may show an unknown publisher warning.
+**Upgrading?** Close Service Board and run the installer. Your local index stays on your PC. Windows may show an unknown publisher warning because the installer is unsigned.
+
+## Rediscover past work
+
+You remember building a newsletter. Which scripts published it? Open **Rediscover** and look through the outputs. In this example, `articles.xml` and `index.html` lead back to **Newsletter archive**. Choose **View workflow** to inspect the steps without running them.
+
+![Rediscover lists eight workflows by date, with output files and the agent or scheduler that ran each one.](docs/images/rediscover.png)
+
+*All screenshots use fictional projects. Your board starts empty. You choose which local histories to scan.*
+
+## Ask a new agent
+
+> Did we ever build an RSS feed? Which scripts produced it, and when did they last run?
+
+Give Codex or Claude Code read-only access to the board through the Model Context Protocol (MCP). A fresh session can find the workflow even if a different agent built it.
+
+1. Open **History sources → Agent access**. Choose your client and select **Copy configuration**.
+2. Apply the configuration for your client.
+   - For **Codex on Windows**, add the generated section to your user `config.toml` and restart Codex.
+   - For **Claude Code on Windows or Ubuntu**, save the JSON as `board-mcp.json` in a private folder and run `claude --mcp-config board-mcp.json` there.
+3. Start a new conversation and ask about something you remember. A filename or a word like “feed” is enough to start a search.
+
+![Agent access shows a sample Codex configuration and explains what a connected agent can see.](docs/images/agent-access.png)
+
+Use the configuration from **your board**. It contains local paths. The two tools, `search_board` and `get_item`, can return names, dates, filenames, ports, and recorded outcomes to your agent provider. They cannot read chats or file contents, run jobs, or change schedules. [Setup and privacy](docs/guide.md#connect-a-coding-agent) · [Optional agent skill](skills/service-board/SKILL.md)
 
 ## All activity
 
-Which project produced that RSS feed? Open **All activity** and expand a project. Each month groups services, scripts, workflows and datasets by working folder, even when several agents worked on them over different days.
+Expand a project to see what happened across days and agent sessions. Sort each month by **Recently active** or **Most events**. Select a day on the calendar to see what happened across projects.
 
-![Contribution calendar above a monthly project list. Expanding Demo/newsletter reveals the newsletter workflow and articles.xml.](docs/images/activity.png)
+![A monthly project timeline with the newsletter scripts, workflow and RSS output expanded under one project.](docs/images/activity.png)
 
-- **Remember the day?** Pick a square on the calendar. Choose **All events** to see the sequence across projects.
-- **Need the original session?** Select **Session** beside an event. You can reopen a verified Codex thread or view an available local transcript.
-- **Want to open a result?** Choose **View service** or **View workflow**. Press **Alt+Left** to return to the same date, filters and scroll position.
-
-![A session links the two newsletter scripts to their RSS output and offers Open in Codex](docs/images/session.png)
-
-*These screenshots use fictional projects. Your board starts empty. You choose which local histories to scan.* [How grouping and session links work](docs/guide.md#see-what-agents-worked-on)
+Choose **Session** beside an event to see its origin. After opening a service or workflow, press **Alt+Left** to return to the same date, filters, and scroll position. [Activity and session links](docs/guide.md#see-what-agents-worked-on)
 
 ## Find a dashboard
 
-Forgot the name or port? Pick the day you last used it. Select a result to see its folder, launch command and status. Choose **Open link** if it’s running, or **Run** to review the command and start it.
+Select a service to see its folder, recorded command, and current status. Choose **Open link** if it’s running, or **Run** to review the command. If the port is busy, supported services let you choose another one.
 
-![A metrics dashboard selected in Local services, with its folder, launch command and running status](docs/images/overview.png)
+![Local services shows a running metrics dashboard with its address, folder and controls.](docs/images/overview.png)
 
-Click the **running** count to see what’s still open in your current search or folder. You can search by the live port or the original one. You can stop or restart a verified process, even if an agent started it. If another project is using the same port, supported services let you choose a different one.
+Click the **running** count to find active servers. You can stop or restart a verified process, even if an agent started it. [Service controls](docs/guide.md#run-a-service)
 
 ## Run a workflow again
 
-Suppose your agent built an RSS feed. You remember `articles.xml`, but you’ve forgotten which scripts created it. Type the filename in **Local services**. When the only matches are in other categories, the board shows them automatically. Select the workflow to see the steps that created the file.
+In **Workflows**, choose **Ready to run** from the **All workflows** menu. Select a recorded version, review its commands, and run it once or choose **Schedule daily**. Windows can run scheduled jobs while you’re signed in, even with Service Board closed.
 
-![The Newsletter archive workflow links articles.xml to gather.py and publish.py, with a choice of dated versions](docs/images/workflows.png)
+![The newsletter workflow connects the scripts to their outputs and lets you choose a version to run.](docs/images/workflows.png)
 
-1. Select **Ready to run** in the **All workflows** menu to see jobs you can repeat.
-2. Choose a date under **Version to run**. Click **Review 2 steps** to check the commands, arguments and folder. **Run 2 steps** uses the files on disk today. A scan never starts a job.
-3. For a recurring job, choose **Schedule daily** and pick a time. Windows can run it while you’re signed in, even with Service Board closed. The schedule keeps its approved steps when another version is found. Use **Edit schedule** to change or remove it.
-
-![The review window shows the two Python commands that collect articles and publish the XML feed](docs/images/workflow-review.png)
-
-Service Board can recover supported Python and Node.js commands from successful runs on Windows and Ubuntu on WSL. If the record is incomplete, the card explains why and offers **Set up run** for a trusted entry script. [How recovery and scheduling work](docs/guide.md#run-a-workflow)
+A scan never starts a job. Running a workflow uses the files on disk today, with your permissions. Check the commands and dependencies before approving them. [Recovery and scheduling](docs/guide.md#run-a-workflow)
 
 ## Explore your data
 
-Open **Datasets** to find a database, feed or export an agent used. **Needs review** shows files the agent mentioned or linked. Select **Explore data** on either list to filter and sort records directly from the local file. Queries are read-only. The SQLite table menu shows row counts. Select a JSON cell to inspect the formatted value.
+Open **Datasets** to filter and sort records in SQLite, RSS, Atom, CSV, TSV, JSON, or JSON Lines files. Queries are read-only. You can inspect table counts and formatted JSON values. [File discovery and preview limits](docs/guide.md#explore-datasets)
 
-Missing a file? **Dataset coverage** shows which histories were scanned. You can rescan old sessions without running any workflows. CSV and TSV files up to 128 MiB are supported.
+## Discovery diagnostics
 
-![Searchable records in the Service Board data explorer](docs/images/explorer.png)
+Missing a service? Open **Discovery diagnostics** at the bottom of the window. Filter by agent and year to see which months have local records, which files are pending, and which commands may have started a service the board missed.
 
-Supports SQLite, RSS, Atom, CSV, TSV, JSON and JSON Lines. [How discovery works and what the preview limits are](docs/guide.md#explore-datasets)
+![Discovery diagnostics compares sessions and service events by month and shows a possible missed launch.](docs/images/diagnostics.png)
 
-## Where should I look?
+Use **Scan** to catch up on pending files. An unmatched command is a clue. It may have failed to start a server. Cloud-only chats have no local logs to scan. [What the checks cover](docs/guide.md#discovery-diagnostics)
 
-| I want to find… | Open |
-| --- | --- |
-| What my agents worked on that day | **All activity** |
-| An app or server I can reopen | **Local services** |
-| A report, feed or scheduled job | **Workflows** |
-| Records inside a database, feed or structured file | **Datasets** |
-| An individual command or output file | **Scripts & files** |
+---
 
-Select **Guide** beside **Library** for [all categories](docs/guide.md#which-category-should-i-open).
-
-**Nothing showing up?** The first scan can take several passes. Leave Service Board open or press **F5**. [Check your history sources](docs/guide.md#connect-an-agent) if a folder is missing. Cloud-only chats have no local logs to scan.
-
-## Before you run anything
-
-- **Privacy.** Your index stays on your PC. It can contain paths and command arguments. Disconnecting a source keeps earlier entries. [Data and removal](docs/guide.md#privacy)
-- **Trust.** Scripts run with your permissions and can overwrite files, send requests or incur charges. Projects may need their own dependencies, Python, Docker Desktop or a running Ubuntu instance.
-- **Windows x64.** Requires .NET Framework 4.8 or later.
+Windows x64 · .NET Framework 4.8 or later · [Local storage and removal](docs/guide.md#privacy) · [MIT license](LICENSE)

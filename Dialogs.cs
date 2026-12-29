@@ -581,6 +581,7 @@ partial class Board {
         var panel=new DialogSurface(w,"History sources",active+" of "+sources.Length+
             " local folders connected. Service Board checks them every minute while open.",660,735);
         foreach(var source in sources)panel.AddSource(source);
+        panel.Action("Agent access").Click+=delegate{BuildAgentSetup().ShowDialog();};
         panel.ConnectionHelp(kind=>{if(connect!=null){connect(kind);panel.Dialog.Close();}});
         panel.Action("Close").IsCancel=true;
         return panel.Dialog;
