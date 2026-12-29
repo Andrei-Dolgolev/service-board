@@ -260,6 +260,19 @@ partial class Board {
         explorer.LoadPage(0);
         Preview(1040,686,"explorer.png",explorer.Dialog,true);
         explorer.Dialog.Close();
+
+        var comparison=new RelatedView(this,exampleFeed,ExampleComparison(database));
+        Preview(850,766,"related-datasets.png",comparison.Dialog,true);
+        var tabs=Descendant<WrapPanel>(FormBody(comparison.Dialog));
+        ((Button)tabs.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Preview(850,640,"related-only.png",comparison.Dialog,true);
+        comparison.Dialog.Close();
+
+        SwitchMode(true);
+        list.SelectedItem=list.Items.Cast<Project>().Single(p=>p.id==exampleFeed.id);
+        if(!Current.IsDayRow||Current.id!=exampleFeed.id||Btn("DayRelated").Visibility!=Visibility.Visible)
+            throw new Exception("Missing Find related action in the dataset activity example.");
+        Preview(1270,882,"dataset-activity.png",null,true);
         Console.WriteLine("Wrote synthetic documentation screenshots to docs/images.");
     }
     static TextBox FindProgram(DependencyObject node){

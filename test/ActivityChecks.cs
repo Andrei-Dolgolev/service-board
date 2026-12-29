@@ -84,11 +84,23 @@ partial class Board {
         if(!Current.IsDayRow||Current.CanRun||Get<ScrollViewer>("Detail").Visibility!=Visibility.Collapsed||
            Get<ScrollViewer>("DailyDetail").Visibility!=Visibility.Visible||Get<ItemsControl>("DayEvents").Items.Count!=2)
             throw new Exception("The daily inspector must show both events and keep current service controls separate.");
+        Action<bool> checkDatasetActions=available=>{
+            var explore=Btn("DayExplore");
+            var related=Btn("DayRelated");
+            var actions=(WrapPanel)explore.Parent;
+            var expected=available?Visibility.Visible:Visibility.Collapsed;
+            if(explore.Visibility!=expected||related.Visibility!=expected||
+               actions.Children.IndexOf(related)!=actions.Children.IndexOf(explore)+1||
+               (available&&(!related.IsEnabled||related.Content.ToString()!="Find related")))
+                throw new Exception("Activity must offer Find related beside Explore current data only for available datasets.");
+        };
+        checkDatasetActions(false);
         Layout(875,635);
         Preview(875,635,"synthetic-daily-compact.png");
         dayCategory.SelectedItem=sections[DatasetSection];
         if(rows().Length!=2||rows().Any(p=>!p.IsDataset)||Get<ItemsControl>("DayEvents").Items.Count!=1)
             throw new Exception("Filtering by category leaked activity or lost a dataset reference.");
+        checkDatasetActions(true);
         click("Reset");
         list.SelectedItem=first.Single(p=>p.id==file.id&&p.visible[0].at.StartsWith(prior));
         var selected=Current.rowKey;
@@ -127,6 +139,16 @@ partial class Board {
         if(rows().Length!=2||rows().Any(p=>p.id!=file.id)||rows().Select(p=>p.rowKey).Distinct().Count()!=2)
             throw new Exception("Dataset activity must split dates and exclude undated evidence.");
         list.SelectedItem=rows().Single(p=>p.visible[0].at.StartsWith(prior));
+        checkDatasetActions(true);
+        Layout(1305,760);
+        Preview(1305,760,"synthetic-dataset-activity.png");
+        if(Btn("DayRelated").ActualWidth<70||
+            Btn("DayRelated").TranslatePoint(new Point(),Btn("DayExplore")).Y!=0)
+            throw new Exception("The comparison button must fit beside Explore current data at desktop width.");
+        file.dataset.issue="File unavailable";
+        Refilter();checkDatasetActions(false);
+        file.dataset.issue="";
+        Refilter();checkDatasetActions(true);
         click("BrowseMode");
         if(rows().Length!=2||Current==null||Current.id!=file.id||Current.visible.Length!=2||
            !rows().Any(p=>p.id==undated.id))throw new Exception("By format did not restore the full catalog.");

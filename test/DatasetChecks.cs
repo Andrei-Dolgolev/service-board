@@ -40,6 +40,18 @@ partial class Board {
         foreach(var p in rows)p.id="sample-"+p.artifact;
         return rows;
     }
+    static RelatedReport ExampleComparison(Project archive){
+        var articleTitles=ExampleRecords().rows.Select(r=>r[1]).ToArray();
+        var comparison=new Overlap{
+            left=new OverlapField{table="Entries",field="Title",column="Title",total=9,rows=9},
+            right=new OverlapField{table="articles",field="headline",column="headline",total=10,rows=11},
+            shared=7,examples=articleTitles.Take(7).Select(t=>new OverlapExample{a=t,b=t,left=1,right=t==articleTitles[1]?2:1}).ToArray(),
+            leftOnly=new[]{"Working with time zones","Reviewing the next release"}.Select(t=>new OverlapExample{a=t,left=1}).ToArray(),
+            rightOnly=articleTitles.Skip(7).Select(t=>new OverlapExample{b=t,right=1}).ToArray()
+        };
+        return new RelatedReport{checkedCount=6,partial=1,skipped=1,excluded=2,matching=1,fields=3,
+            matches=new[]{new RelatedItem{id=archive.id,hits=new[]{comparison}}}};
+    }
     void DatasetChecks(){
         var b=new Board();b.BuildWindow();b.CheckDatasetView();
     }
@@ -138,7 +150,28 @@ partial class Board {
         if(!OnWorkflows||Current==null||Current.id!=job.id)throw new Exception("Related workflow is lost.");
         Btn("WorkflowDatasets").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!OnDatasets||Current==null||Current.id!=feed.id)throw new Exception("Workflow link failed.");
+        if(!Btn("RelatedDatasets").IsEnabled)throw new Exception("Missing related action.");
+        var sample=ExampleComparison(rows[0]);
+        var related=new RelatedView(this,feed,sample);
+        var body=FormBody(related.Dialog);
+        Preview(850,766,"synthetic-related.png",related.Dialog);
+        var tabs=Descendant<WrapPanel>(body);
+        if(tabs==null||tabs.Children.Count!=3||!((Button)tabs.Children[0]).Content.ToString().Contains("7"))
+            throw new Exception("Missing comparison totals.");
+        ((Button)tabs.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Preview(630,655,"synthetic-related-only.png",related.Dialog);
+        var result=body.Children.OfType<StackPanel>().Last().Children.OfType<StackPanel>().Last();
+        if(result.Children.OfType<Border>().Count()!=2)throw new Exception("Incorrect left-only examples.");
+        ((Button)tabs.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(result.Children.OfType<Border>().Count()!=3)throw new Exception("Incorrect right-only examples.");
+        related.Dialog.Close();
+        var empty=new RelatedView(this,feed,new RelatedReport{matches=new RelatedItem[0],fields=2,checkedCount=5});
+        if(!FormBody(empty.Dialog).Children.OfType<TextBlock>().Any(x=>x.Text.Contains("No clear overlap")))
+            throw new Exception("Missing comparison empty state.");
+        empty.Dialog.Close();
+        Console.WriteLine("Passed automatic field suggestions, shared and one-sided views and empty state.");
         feed.dataset.issue="File unavailable";Refilter();
+        if(Btn("RelatedDatasets").IsEnabled)throw new Exception("Unavailable file can be compared.");
         if(Btn("ExploreDataset").IsEnabled)throw new Exception("Unavailable file can be explored.");
         Section=0;query.Text="feed.xml";
         if(!allMatches||Current==null||Current.id!=feed.id)throw new Exception("Dataset hidden from library search");

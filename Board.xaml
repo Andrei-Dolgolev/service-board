@@ -610,7 +610,8 @@
           <Button Name="DayMore" Content="Show more events" Margin="0,12,0,0"/>
           <WrapPanel Margin="0,16,0,0">
            <Button Name="ViewItem" Style="{StaticResource primary}" Margin="0,0,8,6" ToolTip="Open the current item in its category and clear activity filters"/>
-           <Button Name="DayExplore" Content="Explore current data" Margin="0,0,0,6"/>
+           <Button Name="DayExplore" Content="Explore current data" Margin="0,0,8,6"/>
+           <Button Name="DayRelated" Content="Find related" Margin="0,0,0,6" ToolTip="Compare the current file with other local datasets without leaving this day."/>
           </WrapPanel>
          </StackPanel>
         </ScrollViewer>
@@ -639,6 +640,7 @@
              <TextBlock Name="DatasetReviewPath" Foreground="#344F5E" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"/>
              <WrapPanel Margin="0,6,0,0">
               <Button Name="ExploreDataset" Style="{StaticResource primary}" Tag="M2 3H18V17H2Z M2 8H18M2 12.5H18 M8 8V17" Content="Explore data" ToolTip="Open a read-only table, search by field and sort records" Padding="12,7" Margin="0,4,8,0"/>
+              <Button Name="RelatedDatasets" Content="Find related" ToolTip="Compare local text samples with discovered datasets. Other files needing review stay out unless you include them." Padding="10,7" Margin="0,4,8,0"/>
               <Button Name="ReviewDataset" Content="Confirm file" Padding="10,7" Margin="0,4,8,0" ToolTip="Change only this file’s discovery status. This never approves or runs code."/>
               <Button Name="DatasetWorkflow" Content="View workflow" ToolTip="Review how the dataset was linked and check available refresh steps" Padding="12,7" Margin="0,4,0,0"/>
              </WrapPanel>

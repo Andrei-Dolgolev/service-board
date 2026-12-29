@@ -248,6 +248,10 @@ partial class Board {
 #endif
     static JavaScriptSerializer Json() {return new JavaScriptSerializer {MaxJsonLength=32000000};}
     static string Run(string action,object input=null) {
+        return RunCancelable(action,input,System.Threading.CancellationToken.None);
+    }
+    static string RunCancelable(string action,object input,System.Threading.CancellationToken token) {
+        token.ThrowIfCancellationRequested();
         // Only fixed verbs go on the command line. Editable fields travel on stdin.
         var info=new ProcessStartInfo(Node,"--disable-warning=ExperimentalWarning board.mjs "+action) {
             WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
@@ -256,7 +260,11 @@ partial class Board {
         };
         info.EnvironmentVariables.Remove("NODE_OPTIONS");
         info.EnvironmentVariables.Remove("NODE_PATH");
-        using (var proc=Process.Start(info)) {
+        using (var proc=Process.Start(info))
+        using (token.Register(delegate{
+            try{if(!proc.HasExited)proc.Kill();}
+            catch(InvalidOperationException){} catch(System.ComponentModel.Win32Exception){}
+        })) {
             var output=proc.StandardOutput.ReadToEndAsync();
             var error=proc.StandardError.ReadToEndAsync();
             if(input!=null) {

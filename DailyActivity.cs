@@ -76,6 +76,7 @@ partial class Board {
             try{ExploreDataset(Current);}catch(Exception ex){Error(ex);}
             finally{editing=false;}
         };
+        Btn("DayRelated").Click+=OpenRelatedDatasets;
         Btn("DayMore").Click+=delegate{
             if(Current==null||!Current.IsDayRow)return;
             eventLimit+=25;DisplayEvents(Current);
@@ -169,7 +170,9 @@ partial class Board {
         Text("DayCount",p.visible.Length.ToString("N0")+(p.visible.Length==1?" event":" events"));
         DisplayEvents(p);
         Btn("ViewItem").Content=p.state=="archived"?"View in archive":p.IsDataset?"View dataset":p.IsWorkflow?"View workflow":Category(p)==0?"View service":"View item";
-        Show("DayExplore",p.IsDataset&&!Has(p.dataset.issue));
+        bool canExplore=p.IsDataset&&!Has(p.dataset.issue);
+        Show("DayExplore",canExplore);
+        Show("DayRelated",canExplore);
     }
     void DisplayEvents(Project p){
         Get<ItemsControl>("DayEvents").ItemsSource=p.visible.Take(eventLimit).Select(u=>new{

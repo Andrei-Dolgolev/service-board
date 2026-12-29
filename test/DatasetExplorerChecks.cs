@@ -25,6 +25,15 @@ partial class Board {
             }};
     }
     void DatasetExplorerChecks(){
+        DatasetRequest routed=null;
+        var through=new DatasetExplorer(w,"Example","table.db","SQLite","sample-id",r=>{
+            routed=r;return Task.FromResult(ExampleRecords());
+        });
+        through.Search.Text="Paper Trail";
+        through.LoadPage(0,"articles","source");
+        if(routed==null||routed.search!="Paper Trail"||routed.table!="articles"||routed.column!="source"||
+            through.Fields.SelectedItem as string!="source")throw new Exception("Lost field or value on comparison drilldown.");
+        through.Dialog.Close();
         DatasetRequest last=null;
         bool fail=false;
         int countRequests=0;

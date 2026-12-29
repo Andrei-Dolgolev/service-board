@@ -63,6 +63,7 @@ partial class Board {
                 finally{editing=false;}
             }
         };
+        Btn("RelatedDatasets").Click+=OpenRelatedDatasets;
         Btn("DatasetWorkflow").Click+=delegate{
             if(Current==null||!Current.IsDataset)return;
             GoToCard(WorkflowSection,Current.dataset.workflowId);
@@ -72,6 +73,14 @@ partial class Board {
             var target=LinkedDataset(Current.id);
             if(target!=null)GoToCard(DatasetSection,target.id);
         };
+    }
+    void OpenRelatedDatasets(object sender,RoutedEventArgs args){
+        var dataset=Current;
+        if(dataset==null||!dataset.IsDataset||Has(dataset.dataset.issue))return;
+        editing=true;
+        try{new RelatedView(this,dataset).Dialog.ShowDialog();}
+        catch(Exception e){Error(e);}
+        finally{editing=false;}
     }
     void GoToCard(int section,string id){
         if(!Has(id))return;
@@ -151,6 +160,7 @@ partial class Board {
         Show("DatasetIssue",!available);
         Text("DatasetIssue",d.issue);
         Btn("ExploreDataset").IsEnabled=available;
+        Btn("RelatedDatasets").IsEnabled=available;
         bool inferred=d.Pending||d.confirmed;
         Show("ReviewDataset",d.confirmed||d.Pending&&available);
         Btn("ReviewDataset").Content=d.confirmed?"Undo confirmation":"Confirm file";

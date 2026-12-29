@@ -42,16 +42,15 @@ jobs:
 
           Run the installer and choose **Install**. Node.js is included. No terminal, administrator account or separate build is needed.
 
-          ### What’s new in 0.9.0
+          ### What’s new in 0.10.0
 
-          - **Rediscover** earlier workflows and services by date and output. Recognize a report or feed even when you’ve forgotten the project name.
-          - **Connect a new agent** from **History sources → Agent access**. Codex and Claude Code can search your board and look up a result through two optional, read-only MCP tools.
-          - **Check discovery diagnostics** by source and year. See pending files, gaps in history, and possible service launches that have no matching entry.
-          - **Sort All activity** by **Recently active** or **Most events** within each month.
+          - **Find related datasets.** Select a file in **Datasets** to discover others with shared text, even when the fields have different names. Try comparing a feed with its archive or two versions of an export.
+          - **See what changed.** Check which values appear in both samples and which appear in just one. Select a row count to search the original file.
+          - **Compare from Activity.** Choose **Find related** beside **Explore current data**. Closing the comparison returns you to the same day and dataset.
 
-          Agent access is off by default. Names, filenames, dates, and other results can reach your agent provider when connected. The tools cannot open chats, read files, run jobs, or change schedules.
+          Comparisons run locally on demand. They leave the original files unchanged and keep samples in memory. A value missing from a sample may still exist in the file. Files awaiting review are excluded from suggestions unless you opt in for that comparison.
 
-          [See screenshots](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md#rediscover-past-work) · [Connect an agent](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/guide.md#connect-a-coding-agent) · [Check coverage](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/guide.md#discovery-diagnostics)
+          [See the screenshots](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md#related-datasets) · [Matching and sample limits](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/guide.md#find-related-datasets)
 
           Close Service Board before upgrading. Existing local history stays on your PC. This installer is unsigned, so Windows may show an unknown publisher warning.
 

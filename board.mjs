@@ -349,6 +349,19 @@ async function checkActivity(db,history,id){
 }
 try {
   if (['help','--help','-h'].includes(verb)) console.log(help);
+  else if (!inventory && verb==='dataset-related'){
+    const {DatabaseSync}=await import('node:sqlite');
+    const {readRuns}=await import('./lib/activity.mjs');
+    const {relatedDatasets}=await import('./lib/dataset-related.mjs');
+    const input=await stdin();
+    const db=new DatabaseSync(join(stateDir,'activity.sqlite'),{readOnly:true});
+    let refs;
+    try{
+      db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA busy_timeout=2000; BEGIN');
+      refs=catalogRefs({db},readRuns(db));
+    }finally{db.close();}
+    console.log(JSON.stringify(await relatedDatasets(refs,input)));
+  }
   else if (!inventory && ['mcp','lookup','agent-config'].includes(verb)) {
     const {agentCommand}=await import('./lib/mcp.mjs');
     await agentCommand(verb,args,cli,stateDir);

@@ -121,6 +121,28 @@ Select a JSON object or array to see it indented below the grid. **Show original
 - **Privacy** keeps file paths, evidence labels and scan progress on this PC. Discovery checks metadata, SQLite headers and a short prefix of possible feeds. The dataset index does not store raw commands, chat messages or table rows. Queries open the local file on demand. The explorer accepts field filters and sort choices and does not run free-form SQL.
 - **Limits** allow CSV and TSV files up to 128 MiB with up to 128 columns. Search and sorting cover the whole file. For unusually deep sorted pages, narrow the search. Feeds, JSON and JSON Lines have an 8 MiB limit, with up to 50,000 records and 500,000 cells. JSON Lines includes NDJSON. Long values can be shortened for display. SQLite supports ordinary tables, up to 256 tables and 128 columns. Virtual tables and views are excluded. Queries can time out. Close writers with active journals before querying. Ubuntu files require a running Ubuntu instance on WSL with Python 3.
 
+## Find related datasets
+
+If you find a feed and wonder whether you already saved its articles, open **Datasets**, select the feed and choose **Find related**. Service Board looks for shared text in other discovered and confirmed files, even when their column names differ. Choose **Include files needing review** to add unconfirmed files for this comparison only.
+
+1. Choose a suggested file under **Compare with**. Check **Matching fields** to see why it appeared. For a feed and an archive, try a link or a headline.
+2. Select **In both** or either of the single-file tabs. The totals count distinct values in the samples. A headline listed twice counts once, with two rows beside it.
+3. Select a row count to open the original file with a text search in the corresponding field. The search can return additional partial matches. Close the explorer to return to the comparison.
+
+![Comparing sample headlines from an RSS feed with an SQLite archive](images/related-datasets.png)
+
+Select **Only in articles.xml** to see two headlines that appear in the feed sample but not in the archive sample. Open the matching rows to check the original records.
+
+![Two headlines found only in the feed sample](images/related-only.png)
+
+In **Datasets → Activity**, choose **Find related** beside **Explore current data**. Close the comparison to return to the same day.
+
+![Find related beside Explore current data on the Activity tab](images/dataset-activity.png)
+
+Use the suggestions as leads. Two different articles can share a headline, and a value absent from one sample can still occur elsewhere in the file. The matcher looks for at least three distinctive values, ignoring case and repeated spaces in ordinary text. It skips common labels, dates, numeric-only identifiers and many sensitive fields. It can miss real connections.
+
+**Scope and privacy.** Comparisons run locally when requested. The board keeps samples in memory, leaves the files separate and makes no new data available to connected agents. Close the dialog to cancel. The board checks up to 320 other files within a time budget. It samples up to 2,048 rows per table, up to 16 ordinary SQLite tables or four JSON collections per file. CSV, TSV, JSON, JSON Lines, RSS and Atom files must be at most 8 MiB for comparison. Size and processing limits can shorten a sample. The dialog shows up to 12 related files, four field pairs per file and 100 examples per tab.
+
 ## Find a workflow
 
 Open **Workflows** to look up a report, feed or scheduled job. Search by name, script or linked file. Use **Scheduled** to see timers and **Failed or incomplete** to review problems. **Schedule sources** shows which checks succeeded.

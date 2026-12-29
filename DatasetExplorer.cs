@@ -14,12 +14,16 @@ using System.Windows.Input;
 using System.Windows.Media;
 
 partial class Board {
-    void ExploreDataset(Project p){
+    void ExploreDataset(Project p,Window owner=null,OverlapField field=null,string term=""){
         if(p==null||p.dataset==null)return;
         var browser=new DatasetExplorer(w,p.name,p.dataset.path,p.dataset.format,p.id,
             request=>Task.Run(()=>Json().Deserialize<DatasetPage>(Run("dataset-query",request))),
             ()=>Task.Run(()=>Json().Deserialize<DatasetCounts>(Run("dataset-counts",new{id=p.id}))));
-        browser.Dialog.Loaded+=delegate{browser.LoadPage(0);};
+        if(owner!=null&&owner.IsLoaded)browser.Dialog.Owner=owner;
+        browser.Dialog.Loaded+=delegate{
+            browser.Search.Text=term??"";
+            browser.LoadPage(0,field==null?null:field.table,field==null?null:field.column);
+        };
         browser.Dialog.ShowDialog();
     }
 
@@ -504,10 +508,10 @@ partial class Board {
             }finally{setting=false;}
         }
 
-        public async void LoadPage(int offset){
+        public async void LoadPage(int offset,string startTable=null,string startField=null){
             if(busy||closed)return;
             bool refocus=Search.IsKeyboardFocusWithin||SearchButton.IsKeyboardFocusWithin;
-            var request=new DatasetRequest{id=id,table=Tables.SelectedValue as string??"",column=Field,
+            var request=new DatasetRequest{id=id,table=startTable??(Tables.SelectedValue as string)??"",column=startField??Field,
                 search=Search.Text,sort=order,desc=descending,offset=offset,limit=50};
             busy=true;
             Count.Text="Reading data…";notice.Visibility=Visibility.Collapsed;
