@@ -11,6 +11,7 @@ using System.Windows.Threading;
 
 // Geometries share the same 20 x 20 view box in the sidebar and inspector.
 static class Icons {
+    public const string database="M2.5 5A7.5 3 0 1 1 17.5 5A7.5 3 0 1 1 2.5 5 M2.5 5V15A7.5 3 0 0 0 17.5 15V5 M2.5 10A7.5 3 0 0 0 17.5 10";
     public const string down="M5 8L10 13L15 8";
     public const string up="M5 12L10 7L15 12";
     public const string right="M8 5L13 10L8 15";
@@ -67,11 +68,13 @@ public partial class Project {
             return title.EndsWith(preview)?title.Substring(0,title.Length-preview.Length):title;
         }
     }
-    public string portLabel {get{return live!=null&&live.Running?":"+live.Port+"  ":port>0?":"+port+"  ":"";}}
+    public string portLabel {get{return IsDayRow?"":live!=null&&live.Running?":"+live.Port+"  ":port>0?":"+port+"  ":"";}}
     public string rowHint {get{return liveHint+name+"\n"+subtitle+"\n"+pathLabel;}}
     public string rowLine {
         get {
-            if(workflow!=null)return (workflow.Scheduled?"Scheduled":"One-time")+"   ·   "+agentText;
+            if(IsDayRow)return agentText+"   ·   "+dailyCaption;
+            if(IsDataset)return dataset.system+"   ·   "+agentText;
+            if(workflow!=null)return (workflow.Scheduled?"Scheduled":"On demand")+"   ·   "+agentText;
             var tail=pathLabel.TrimEnd('\\','/').Split('\\','/').Last();
             if(singleSource&&tail.Length>0)return tail;
             string client=agentText=="Codex"?"Unknown client":agentText;
@@ -79,7 +82,28 @@ public partial class Project {
             return client+"   ·   "+tail;
         }
     }
-    public string frequency {get{return workflow!=null?workflow.StateLabel:visible.Length==0?"":visible.Length+(visible.Length==1?" event":" events");}}
+    public bool PortChanged {get{return live!=null&&live.Running&&port>0&&live.Port>0&&live.Port!=port;}}
+    public string frequency {
+        get {
+            if(IsDayRow)return visible.Length>1?visible.Length.ToString("N0")+" events":"";
+            if(IsDataset)return !String.IsNullOrEmpty(dataset.issue)?"Unavailable":dataset.Pending?"Needs review":dataset.confirmed?"Confirmed":dataset.format;
+            if(workflow!=null)return workflow.kind=="scheduled"?workflow.StateLabel:workflow.Availability;
+            if(live!=null){
+                if(live.Running)return "Running";
+                if(live.Busy)return "Port busy";
+                if(!String.IsNullOrEmpty(live.Label))return live.Label;
+            }
+            return visible.Length==0?"":visible.Length+(visible.Length==1?" event":" events");
+        }
+    }
+    public string rowStatusInk { get {
+        if(IsDayRow)return "#506471";
+        if(IsDataset&&(dataset.Pending||!String.IsNullOrEmpty(dataset.issue)))return "#905000";
+        if(live!=null&&live.Busy&&!live.Running)return "#905000";
+        if(live!=null&&live.Running||workflow!=null&&workflow.ReadyToRun)return "#116650";
+        return "#506471";
+    }}
+    public string accessibleRow {get{return String.Join(", ",new[]{shortTitle,frequency,portLabel.Trim(),agentText,pathLabel,dateLabel}.Where(s=>!String.IsNullOrEmpty(s)));}}
     public string dateLabel {get;set;}
     public string glyph {get;set;}
     public string tone {get;set;}
@@ -94,6 +118,11 @@ public partial class Project {
             else if(workflow.CurrentState=="running")SetIcon(shape,"#14785A","#D5F2E6");
             else if(workflow.Scheduled)SetIcon(shape,"#3667B0","#DFEAFF");
             else SetIcon(shape,"#694FAD","#F0EBFC");
+        }
+        else if(IsDataset){
+            if(dataset.format=="RSS"||dataset.format=="Atom")SetIcon(Icons.feed,"#13745C","#D5F2E6");
+            else if(dataset.format=="SQLite")SetIcon(Icons.database,"#22648D","#E3F1FC");
+            else SetIcon(Icons.file,"#6F56A0","#F1ECFD");
         }
         else if(status=="script")SetIcon(Icons.code,"#336EA9","#E4F0FC");
         else if(status=="artifact")SetIcon(Icons.file,"#8152A5","#F2EBFA");
@@ -123,7 +152,7 @@ partial class Board {
     bool compact,hideCalendar,remember,changingList,shortWindow,calendarOverride;
     ComboBox sort;
     const int WorkflowSection=8;
-    static readonly string[] sections={"Local services","Scripts & files","HTTP responses","MCP tools","Launch attempts","Review due","Archive","Pinned","Workflows"};
+    static readonly string[] sections={"Local services","Scripts & files","HTTP responses","MCP tools","Launch attempts","Review due","Archive","Pinned","Workflows","Datasets","All activity"};
     static readonly string[] sectionHelp={
         "Apps, dashboards and servers that agents launched or you added. Check here to see what’s running.",
         "Individual script calls and files an agent opened or produced. Use this to find a specific file.",
@@ -133,12 +162,14 @@ partial class Board {
         "Items with a review date of today or earlier. A reminder never starts a job.",
         "Items you put away. Their recorded activity stays on this computer.",
         "Items you starred for quick access. They also stay in their original category.",
-        "Related steps and files grouped into a job, such as refreshing a feed. Scheduled jobs also appear here."
+        "Related steps and files grouped into a job, such as refreshing a feed. Scheduled jobs also appear here.",
+        "Databases, feeds and structured files linked to agent activity. Explore read-only data, or check inferred files in Needs review.",
+        "Expand a project to see what happened across days and sessions. Pick a date or switch to All events for a timeline."
     };
-    static readonly string[] symbols={Icons.grid,Icons.code,Icons.http,Icons.tool,Icons.attempt,Icons.clock,Icons.archive,Icons.star,Icons.workflow};
-    static readonly int[] navigation={0,1,WorkflowSection,2,3,4,5,6,7};
+    static readonly string[] symbols={Icons.grid,Icons.code,Icons.http,Icons.tool,Icons.attempt,Icons.clock,Icons.archive,Icons.star,Icons.workflow,Icons.database,"M2 11H5L8 4L12 16L15 9H18"};
+    static readonly int[] navigation={0,1,WorkflowSection,DatasetSection,ActivitySection,2,3,4,5,6,7};
     int Section {
-        get{return filter.SelectedIndex<0?0:navigation[filter.SelectedIndex];}
+        get{return filter.SelectedIndex<0?(allMatches?libraryHome:0):navigation[filter.SelectedIndex];}
         set{filter.SelectedIndex=Array.IndexOf(navigation,value);}
     }
     bool OnWorkflows {get{return Section==WorkflowSection;}}
@@ -151,11 +182,12 @@ partial class Board {
             case 2:return wf.Scheduled;
             case 3:return wf.CurrentState=="running";
             case 4:return wf.NeedsAttention;
-            case 5:return wf.ReadyToRun;
+            case 5:return wf.MayRun;
             default:return true;
         }
     }
     bool InSection(Project p,int i) {
+        if(i==ActivitySection)return Category(p)>=0&&p.uses.Any(IsDated);
         return i==7?p.pinned&&p.state!="archived":i==5?p.Due:Category(p)==i;
     }
     void LoadOptions() {
@@ -186,8 +218,11 @@ partial class Board {
         StoreOptions();
         RefreshMenus(false);
     }
+    bool? focusedCalendarVisible;
+    bool TaskView {get{return !Daily&&!allMatches&&(liveOnly||OnWorkflows&&workflowFilter!=null&&(workflowFilter.SelectedIndex==5||workflowFilter.SelectedIndex==3));}}
     void CalendarLayout() {
-        bool hidden=hideCalendar||shortWindow&&!calendarOverride;
+        if(!TaskView)focusedCalendarVisible=null;
+        bool hidden=TaskView?focusedCalendarVisible!=true:hideCalendar||shortWindow&&!calendarOverride;
         Show("Calendar",!hidden);
         Show("Legend",!hidden&&!compact&&day=="");
         Btn("Collapse").Tag=hidden?Icons.down:Icons.up;
@@ -199,10 +234,10 @@ partial class Board {
         bool low=height<725;
         shortWindow=low;
         Get<ColumnDefinition>("RailWidth").Width=new GridLength(compact?188:width<1210?202:220);
-        bool dense=height<785;
-        filter.Tag=provider.Tag=height<655?27.0:dense?31.0:36.0;
+        bool dense=height<900;
+        SizeAgentRail(height);
         filter.FontSize=provider.FontSize=compact?12:13;
-        Get<StackPanel>("BrandBox").Height=low?58:70;
+        Get<StackPanel>("BrandBox").Height=low?50:dense?58:70;
         Get<Border>("RailRule").Margin=dense?new Thickness(10,9,10,9):new Thickness(10,17,10,17);
         Get<TextBlock>("LibCaption").Margin=dense?new Thickness(11,3,0,3):new Thickness(11,12,0,7);
         Get<TextBlock>("AgentCaption").Margin=new Thickness(11,0,0,dense?3:7);
@@ -224,23 +259,33 @@ partial class Board {
         CalendarLayout();
     }
     void SearchHint(){
-        Text("Hint",compact?"Search activity":OnWorkflows?"Search workflows, scripts or outputs":"Search services, files, folders or ports");
-        Btn("Reset").Content=compact&&OnWorkflows?"Reset":"Reset filters";
+        Text("Hint",compact?"Search library":"Search services, workflows, datasets or ports");
+        Btn("Reset").Content=compact?"Reset":"Reset filters";
     }
     bool HasFolder { get{return Has(scope.Text)&&scope.Text!=AllFolders;} }
-    bool Filtered { get{return Has(query.Text)||SelectedSource!=null||year.SelectedIndex>0||HasFolder||day!=""||OnWorkflows&&workflowFilter.SelectedIndex>0;} }
+    bool Filtered { get{return HasDayCategory||DatasetFiltered||Has(query.Text)||SelectedSource!=null||year.SelectedIndex>0||HasFolder||day!=""||OnWorkflows&&workflowFilter.SelectedIndex>0;} }
     void ResetFilters() {
+        bool fromLibrary=allMatches;
+        SetLibraryScope(false);
         updating=true;
+        dayCategory.SelectedIndex=0;
         query.Clear();day="";scope.Text=AllFolders;children.IsChecked=true;
-        workflowFilter.SelectedIndex=0;
+        workflowFilter.SelectedIndex=0;ResetDatasetFilters();
         if(year.Items.Count>0)year.SelectedIndex=0;
         if(provider.Items.Count>0)provider.SelectedIndex=0;
-        updating=false;preferred="";lastSource=null;StoreOptions();QueryChanged();query.Focus();
+        updating=false;preferred="";lastSource=null;
+        if(fromLibrary)RefreshMenus(false);
+        StoreOptions();QueryChanged();query.Focus();
     }
     void EmptyState(bool empty) {
         Show("ListEmpty",empty);
         if(empty)Text("ListEmpty","No matching activity");
         if(!empty)return;
+        if(Daily){
+            Text("EmptyHeading",Filtered?"No activity matches these filters":"No dated activity yet");
+            Text("EmptyHint",Filtered?"Try another day, agent or folder.":"Connect your agent history to see work by day. Items without a recorded date stay in Browse.");
+            Btn("EmptyReset").Content=Filtered?"Reset filters":"History sources";return;
+        }
         if(manualOnly){
             Text("EmptyHeading","No matching manual services");
             Text("EmptyHint","Choose All services to return to the full list.");
@@ -250,6 +295,30 @@ partial class Board {
             Text("EmptyHeading",Filtered?"No matching service":"No verified services running");
             Text("EmptyHint","Choose All services to start one. Busy ports without a verified owner stay out of this view.");
             Btn("EmptyReset").Content="All services";return;
+        }
+        if(OnDatasets){
+            var origin=view.sources.FirstOrDefault(s=>s.label==SelectedSource&&Has(s.label));
+            if(origin==null&&SelectedSource!=null&&!category.Any(p=>p.uses.Any(u=>u.source==SelectedSource))){
+                Text("EmptyHeading","No datasets from "+SelectedSource);
+                Text("EmptyHint","This agent is supported. Open History sources to connect or check its local history.");
+                Btn("EmptyReset").Content="Reset filters";return;
+            }
+            if(origin!=null&&!category.Any(p=>p.uses.Any(u=>u.source==origin.label))){
+                var report=view.datasetCoverage;
+                var scan=report==null||report.sources==null?null:report.sources.FirstOrDefault(s=>s.label==origin.label);
+                string message=scan==null||scan.status=="Not checked"?"This source has not been scanned yet.":
+                    scan.status=="Unavailable"?(origin.kind=="agy"&&scan.skipped>0?
+                        "No readable transcripts in "+scan.skipped+" session folders. Antigravity needs local JSONL tool records.":
+                        "This history folder is unavailable. Check its location in History sources."):
+                    "Checked "+scan.scanned+" history "+(scan.scanned==1?"file":"files")+
+                    ". No supported dataset was found in the available records.";
+                Text("EmptyHeading",origin.label);
+                Text("EmptyHint",message+" Open Dataset coverage below for details.");
+                Btn("EmptyReset").Content="Reset filters";return;
+            }
+            Text("EmptyHeading",Filtered?"No matching datasets":"No datasets found");
+            Text("EmptyHint",Filtered?"Try All, another format, folder, agent or day.":"Connect your agent history, or open Dataset coverage below to check for gaps and rescan.");
+            Btn("EmptyReset").Content=Filtered?"Reset filters":"History sources";return;
         }
         if(OnWorkflows){
             Text("EmptyHeading",Filtered?"No matching workflows":"No workflows found");
@@ -267,9 +336,17 @@ partial class Board {
         try{if(!Has(value))return;Clipboard.SetText(value);Text("Status",message);}
         catch(Exception e){Error(e);}
     }
+    void SizeAgentRail(double height){
+        // Fit all supported agents on common laptop screens. Keep the
+        // enclosing scroll view for smaller windows and custom sources.
+        int rows=filter.Items.Count+provider.Items.Count;
+        double room=height-(height<725?202:height<900?216:262);
+        filter.Tag=provider.Tag=Math.Max(25,Math.Min(36,Math.Floor(room/Math.Max(rows,1))-2));
+    }
     static string SourceTitle(string name,List<string> names) {
         if(name=="")return "All sources";
         if(name=="Codex")return "Codex (unknown)";
+        if(name=="Antigravity"||name=="Antigravity · Ubuntu")return "Antigravity CLI"+(name!="Antigravity"&&names.Contains("Antigravity")?" · Ubuntu":"");
         var shortName=name.Replace(" · Ubuntu","");
         return name!=shortName&&names.Contains(shortName)?name:shortName;
     }
@@ -283,6 +360,7 @@ partial class Board {
     }
     void WireWorkspace(){
         sort=Get<ComboBox>("Sort");
+        WireDailyActivity();
         workflowFilter=Get<ComboBox>("WorkflowFilter");
         workflowFilter.SelectionChanged+=delegate{if(!updating){preferred="";monthLimit=2;Refilter();}};
         Btn("Schedules").Click+=delegate{if(view!=null)BuildSchedulesDialog().ShowDialog();};
@@ -294,22 +372,29 @@ partial class Board {
         Btn("ClearQuery").Click+=delegate{query.Clear();query.Focus();};
         Btn("Reset").Click+=delegate{ResetFilters();};
         Btn("EmptyReset").Click+=delegate{
-            if(liveOnly||manualOnly){manualOnly=liveOnly=false;AttachLive();ResetFilters();}
+            if(otherResults){ShowAllMatches();}
+            else if(liveOnly||manualOnly){manualOnly=liveOnly=false;Refilter();}
             else if(Filtered)ResetFilters();
-            else if(!OnWorkflows&&Section>=5)filter.SelectedIndex=0;
+            else if(!Daily&&!OnWorkflows&&!OnDatasets&&Section>=5)filter.SelectedIndex=0;
             else ShowSources();
         };
-        Btn("Collapse").Click+=delegate{hideCalendar=Get<StackPanel>("Calendar").Visibility==Visibility.Visible;calendarOverride=true;CalendarLayout();StoreOptions();};
+        Btn("Collapse").Click+=delegate{
+            bool visible=Get<StackPanel>("Calendar").Visibility==Visibility.Visible;
+            if(TaskView)focusedCalendarVisible=!visible;
+            else {hideCalendar=visible;calendarOverride=true;StoreOptions();}
+            CalendarLayout();
+        };
         Btn("CopyAddress").Click+=delegate{if(Current!=null)CopyText(LinkFor(Current)??Current.url,"Address copied");};
         Btn("Copy").Click+=delegate{if(Current!=null)CopyText(Current.start,"Instructions copied");};
         Btn("CopyPath").Click+=delegate{if(Current!=null)CopyText(Current.artifact,"File path copied");};
         w.PreviewKeyDown+=(s,e)=>{
             if(e.Key==Key.F&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)){ResetFilters();e.Handled=true;}
             else if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){query.Focus();query.SelectAll();e.Handled=true;}
-            else if(e.Key==Key.D&&Keyboard.Modifiers==ModifierKeys.Control){TogglePin();e.Handled=true;}
+            else if(e.Key==Key.D&&Keyboard.Modifiers==ModifierKeys.Control&&!InFeed){TogglePin();e.Handled=true;}
             else if(e.Key==Key.F5){Reload(true);e.Handled=true;}
             else if(e.Key==Key.Escape&&query.IsKeyboardFocusWithin&&query.Text.Length>0){query.Clear();e.Handled=true;}
             else if(e.Key==Key.Down&&query.IsKeyboardFocusWithin&&Current!=null){
+                if(InFeed){FocusFeed(null);e.Handled=true;return;}
                 list.ScrollIntoView(Current);list.UpdateLayout();
                 var item=list.ItemContainerGenerator.ContainerFromItem(Current) as ListBoxItem;
                 if(item!=null)item.Focus();else list.Focus();

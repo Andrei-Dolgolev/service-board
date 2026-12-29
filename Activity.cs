@@ -150,9 +150,9 @@ public class ActivityGrid {
             var swatch = (Border)cell.Content;
             if (day.Count != count)
                 swatch.Background = Scale[count == 0 ? 0 : count == 1 ? 1 : count < 4 ? 2 : count < 8 ? 3 : 4];
-            if (day.Count < 0 || day.Active != active || day.Today != now) {
-                swatch.BorderBrush = active ? Selected : now ? Today : Brushes.Transparent;
-                swatch.BorderThickness = new Thickness(active ? 2 : now ? 1 : 0);
+            if (day.Count != count || day.Active != active || day.Today != now) {
+                swatch.BorderBrush = active ? Selected : now ? Today : count>0 ? Scale[4] : Brushes.Transparent;
+                swatch.BorderThickness = new Thickness(active ? 2 : now || count>0 ? 1 : 0);
                 swatch.CornerRadius = new CornerRadius(now && !active ? 6 : 2);
             }
             day.Count = count;

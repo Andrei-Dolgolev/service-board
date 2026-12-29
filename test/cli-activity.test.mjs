@@ -5,6 +5,29 @@ import {mkdtempDisposableSync, writeFileSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 const cli=join(import.meta.dirname,'..','board.mjs');
+test('Desktop connects only the supplied agent history directory via structured input',t=>{
+  const dir=mkdtempDisposableSync(join(tmpdir(),'board-connection-'));
+  t.after(()=>dir.remove());
+  const env={SERVICE_BOARD_HOME:join(dir.path,'index'),USERPROFILE:dir.path,HOME:dir.path,SystemRoot:process.env.SystemRoot};
+  const root=join(dir.path,'Agent history & notes','sessions');
+  mkdirSync(root,{recursive:true});
+  const invoke=(kind,input)=>spawnSync(process.execPath,[cli,'add',kind,'--input'],{encoding:'utf8',env,input:JSON.stringify(input)});
+  if(process.platform==='win32'){
+    const first=invoke('codex',{root});
+    assert.equal(first.status,0,first.stderr);
+    const {id}=JSON.parse(first.stdout);
+    assert.ok(id);
+    assert.equal(JSON.parse(invoke('codex',{root}).stdout).id,id);
+    const status=spawnSync(process.execPath,[cli,'status','--all','--json'],{encoding:'utf8',env});
+    const source=JSON.parse(status.stdout).sources[0];
+    assert.equal(source.id,id);
+    assert.equal(source.root,root);
+    assert.equal(source.kind,'codex');
+  }
+  for (const supplied of [null,{}, {root:32},{root:'relative'},{root:'D:\\logs" --root extra'},{root:'D:\\one\\..\\two'}])
+    assert.notEqual(invoke('codex',supplied).status,0);
+  assert.notEqual(invoke('folder',{root}).status,0);
+});
 test('Normal board add and find need no repository and limit history to the selected year',t=>{
   const dir=mkdtempDisposableSync(join(tmpdir(),'board-usage-cli-'));
   t.after(()=>dir.remove());

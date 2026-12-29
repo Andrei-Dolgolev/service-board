@@ -7,7 +7,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { openCatalog, merge } from './lib/catalog.mjs';
 import { scanSource } from './lib/sources.mjs';
-import { projectPath } from './lib/search.mjs';
+import { projectPath, recall } from './lib/search.mjs';
+import { catalogRefs, datasetCards, datasetCounts, datasetQuery, reviewDataset } from './lib/datasets.mjs';
+import { scanDatasets, datasetCoverage } from './lib/dataset-index.mjs';
 import { activity } from './lib/activity.mjs';
 import { snapshot, saveService, labels } from './lib/history.mjs';
 import { recallLocal } from './lib/funes.mjs';
@@ -17,6 +19,7 @@ import { discoverSchedules } from './lib/schedules.mjs';
 import { controlRunner, syncTimers, work, recoverRunners } from './lib/workflow-runner.mjs';
 import { historyFiles } from './lib/workflow-recovery.mjs';
 import { coverage } from './lib/coverage.mjs';
+import { attachSessions } from './lib/session-origin.mjs';
 
 const inventory=process.argv[2]==='inventory';
 const [verb='help', ...args] = process.argv.slice(inventory?3:2);
@@ -27,7 +30,8 @@ const wslPath=/^\\\\(?:wsl\.localhost|wsl\$)\\Ubuntu\\home\\[\w-]+\\(?:\.codex\\
 const home=homedir();
 const help=[
   'Service Board    Find local services and runs',
-  '  board open [--desktop|--cli|--running|--workflows]    Open the Windows app in a specific view',
+  '  board open [--desktop|--cli|--running|--workflows|--datasets|--activity]    Open a specific view',
+  '  board find --datasets [WORDS]     Discover local databases, feeds and structured files',
   '  board find --workflows [WORDS]     Discover agent workflows and scheduled scripts',
   '  board find --scheduled             Show scheduler definitions and available run history',
   '  board add codex|claude|agy          Connect local agent tool records',
@@ -41,6 +45,7 @@ const help=[
   '  board recall WORDS                  Funes search over local launches, scripts and files',
   '  board coverage [--json]             Compare agent records with recovered service history',
   '  board sync                          Recheck connected sources',
+  '  board sync --rescan-datasets        Rebuild dataset evidence from connected histories',
   '  board remove ID                     Disconnect a source, keeping its cards',
   '  board inventory status              Inspect the separate legacy workspace list',
   '  board export                        Print the local activity view as JSON',
@@ -137,6 +142,18 @@ async function recordHook(db) {
   });
 }
 async function run(db,history) {
+  if(!inventory&&verb==='dataset-review'){
+    reviewDataset(history,await stdin());
+    return console.log(JSON.stringify({ok:true}));
+  }
+  if(!inventory&&verb==='dataset-counts'){
+    const request=await stdin();
+    return console.log(JSON.stringify(await datasetCounts(catalogRefs(history),request)));
+  }
+  if(!inventory&&verb==='dataset-query'){
+    const request=await stdin();
+    return console.log(JSON.stringify(await datasetQuery(catalogRefs(history),request)));
+  }
   if(!inventory&&['workflow','workflow-worker','workflow-daily'].includes(verb)){
     if(verb==='workflow-worker'){
       const result=await work(history.db,args[0]);
@@ -163,7 +180,8 @@ async function run(db,history) {
     const terms=args.filter(arg=>arg!=='--json');
     const query=terms.length?terms.join(' '):(await stdin()).query;
     const runs=history.getRuns();
-    const result=recallLocal(stateDir,runs,query,workflows(history.db,runs).cards);
+    const flows=workflows(history.db,runs).cards;
+    const result=recallLocal(stateDir,runs,query,flows.concat(datasetCards(catalogRefs(history,runs),flows)));
     if(!terms.length||args.includes('--json'))return console.log(JSON.stringify(result));
     if(result.error)throw Error(result.error);
     const cards=new Map(snapshot(db,history,'','',true).services.map(c=>[c.id,c]));
@@ -177,8 +195,18 @@ async function run(db,history) {
   if (verb==='add') {
     if(!inventory&&!['codex','claude','agy'].includes(kind))throw Error('Use add codex, add claude or add agy. A folder alone cannot prove that a service ran.');
     if (!Object.hasOwn(name,kind)) throw Error('Choose codex, claude, chatgpt or folder.');
-    const root=resolve(opt('root')||defaults(kind));
-    const label=(opt('label')||name[kind]).trim().slice(0,80);
+    // The desktop sends editable folder names via stdin, never as command text.
+    const fromUI=!inventory&&args[1]==='--input';
+    const input=fromUI?await stdin():null;
+    if(fromUI&&(!input||typeof input.root!=='string'||input.root.length>1024||
+      /[\x00-\x1f"<>|*?]/.test(input.root)||
+      input.root&&(!/^(?:[a-z]:[\\/]|\\\\)/i.test(input.root)||/(?:^|[\\/])\.{1,2}(?:[\\/]|$)/.test(input.root))))
+      throw Error('Choose an absolute Windows or Ubuntu history folder.');
+    const root=resolve((fromUI?input.root:opt('root'))||defaults(kind));
+    if(fromUI&&input.root&&(win32.parse(root).root===root||projectPath(root)===projectPath(home)))
+      throw Error('Choose the history folder itself.');
+    const suffix=fromUI&&input.root?(wslPath.test(root)?' · Ubuntu':' · Custom'):'';
+    const label=(opt('label')||name[kind]+suffix).trim().slice(0,80);
     if (!label || /[\x00-\x1f]/.test(label)) throw Error('Use a short source label.');
     if (/^\\\\/.test(root) && !wslPath.test(root))
       throw Error('Choose a local directory.');
@@ -191,6 +219,7 @@ async function run(db,history) {
     });
     if(inventory)await sync(db,id);
     else await checkActivity(db,history,id);
+    if(fromUI)return console.log(JSON.stringify({id}));
   } else if (verb==='remove') {
     db.change(state=>{
       if(!state.sources.some(s=>s.id===kind)) throw Error('Supply a source ID from board status.');
@@ -219,6 +248,7 @@ async function run(db,history) {
     db.change(state=>{state.projects=merge(state.projects,data.services).projects;});
   } else if (['sync','find'].includes(verb)) {
     if(inventory)await sync(db);
+    else if(verb==='sync'&&args.includes('--rescan-datasets'))await checkDatasets(db,history,undefined,true);
     else await checkActivity(db,history);
   } else if(verb!=='status') throw Error(help);
   if(inventory)return output(db);
@@ -227,12 +257,20 @@ async function run(db,history) {
   const path=verb==='find'?opt('path'):'';
   const target=path?projectPath(path)||projectPath(resolve(path)):'';
   const views={'--attempts':['attempt'],'--tools':['tool'],'--http':['contact'],'--scripts':['artifact','script'],
-    '--workflows':['workflow'],'--scheduled':['workflow']};
+    '--workflows':['workflow'],'--scheduled':['workflow'],'--datasets':['dataset']};
   const mode=Object.keys(views).find(k=>args.includes(k));
   const agent=opt('agent').trim().toLowerCase();
   const client=['desktop','cli'].includes(agent)?'codex '+agent:agent;
   const query=verb==='find'?args.filter((arg,i)=>!['--json','--year','--agent','--all',...Object.keys(views),'--path','--exact'].includes(arg)&&!['--year','--path','--agent'].includes(args[i-1])).join(' '):'';
   const view=snapshot(db,history,query,client,args.includes('--all')||mode==='--workflows'||mode==='--scheduled');
+  if(args.includes('--all')||mode==='--datasets'){
+    const runs=history.getRuns();
+    const flows=args.includes('--all')&&!query?view.services.filter(p=>p.workflow):workflows(history.db,runs).cards;
+    const cards=datasetCards(catalogRefs(history,runs),flows);
+    view.datasetCoverage=datasetCoverage(history.db,db.read().sources,cards);
+    view.services.push(...recall(query,cards));
+    view.services.sort((a,b)=>b.recent-a.recent);
+  }
   if(mode==='--scheduled')view.services=view.services.filter(p=>p.workflow?.kind==='scheduled'||p.workflow?.runner?.schedule);
   if(!args.includes('--all')){
     const statuses=views[mode]||['ready','process','dispatched','manual','available'];
@@ -258,6 +296,8 @@ async function run(db,history) {
       }
       view.services=view.services.filter(p=>p.count).sort((a,b)=>b.recent-a.recent);
   }
+  if(args.includes('--sessions')&&args.includes('--json')&&['status','sync'].includes(verb))
+    await attachSessions(history.db,view,checkWSL);
   if(args.includes('--json'))return console.log(JSON.stringify(view));
   if(verb==='find'){
     for (const p of view.services)console.log([p.name+'  ·  '+labels[p.status]+'  ·  '+(p.last||'Undated'),p.purpose,p.why,p.start,p.artifact,p.location,p.url,
@@ -269,6 +309,11 @@ async function run(db,history) {
     console.log(active.length+(mode||args.includes('--all')?' entries, ':' local services, ')+active.reduce((count,p)=>count+p.count,0)+' events, '+view.sources.length+' agent sources');
     for(const row of view.sources)console.log(report(row));
   }
+}
+async function checkDatasets(db,history,id,force=false){
+  const rows=db.read().sources.filter(row=>['codex','claude','agy'].includes(row.kind)&&(!id||id===row.id));
+  await Promise.all(rows.map(row=>scanDatasets(history.db,row,checkWSL,force,
+    ()=>db.read().sources.some(s=>s.id===row.id&&s.root===row.root))));
 }
 async function checkActivity(db,history,id){
   const rows=db.read().sources.filter(row=>['codex','claude','agy'].includes(row.kind)&&(!id||id===row.id));
@@ -294,11 +339,12 @@ async function checkActivity(db,history,id){
     await syncTimers(history.db,join(app,'Service Board.exe'));
   }
   if(scheduleScan||verb==='sync')await recoverRunners(history.db,workflows(history.db,history.getRuns()).cards);
+  if(verb!=='find'||args.includes('--datasets')||args.includes('--all'))await checkDatasets(db,history,id);
 }
 try {
   if (['help','--help','-h'].includes(verb)) console.log(help);
   else if (verb==='open') {
-    const child=spawn(join(app,'Service Board.exe'),args.filter(a=>['--desktop','--cli','--running','--workflows'].includes(a)),{cwd:app,detached:true,stdio:'ignore'});
+    const child=spawn(join(app,'Service Board.exe'),args.filter(a=>['--desktop','--cli','--running','--workflows','--datasets','--activity'].includes(a)),{cwd:app,detached:true,stdio:'ignore'});
     child.on('error',()=>{console.error('Build the Windows app with build.cmd first.');process.exitCode=1;});
     child.unref();
   } else {

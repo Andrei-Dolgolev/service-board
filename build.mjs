@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const sources = [
-  'Board.cs','Activity.cs','Dialogs.cs','Shell.cs','Runtime.cs','Ubuntu.cs',
+  'Board.cs','Activity.cs','DailyActivity.cs','ActivityFeed.cs','ActivitySessions.cs','ActivityNavigation.cs','Dialogs.cs','Shell.cs','LibrarySearch.cs','Onboarding.cs','Datasets.cs','DatasetExplorer.cs','Runtime.cs','Ubuntu.cs',
   'Coverage.cs','LiveBoard.cs','WindowsFolder.cs','WindowsIdentity.cs',
   'Launchers.cs','Compose.cs','UbuntuApps.cs'
 ];
@@ -67,7 +67,7 @@ export function build(root=import.meta.dirname,dest=root,{bundled=false}={}){
   const compiler=join(fx,'csc.exe');
   if(!existsSync(compiler))throw Error('Enable .NET Framework 4.8 before building the desktop app.');
   const refs=['WPF/PresentationFramework','WPF/PresentationCore','WPF/WindowsBase','System.Xaml',
-    'System.Web.Extensions','System.Security','System.Management'];
+    'System.Web.Extensions','System.Security','System.Management','System.Windows.Forms'];
   const mark=join(dest,'service-board.ico');
   writeFileSync(mark,icon());
   execFileSync(compiler,[

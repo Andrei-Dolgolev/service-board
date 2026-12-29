@@ -55,7 +55,7 @@ partial class Board {
         var main=(FrameworkElement)(dialog??w).Content;
         main.Measure(new Size(width,height));
         main.Arrange(new Rect(0,0,width,height));main.UpdateLayout();
-        if(dialog==null&&(query.ActualWidth<240||list.ActualHeight<105))throw new Exception("Search or list clipped.");
+        if(dialog==null&&(query.ActualWidth<240||(InFeed?FeedScroll.ActualHeight:list.ActualHeight)<105))throw new Exception("Search or list clipped.");
         var canvas=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
         var surface=new DrawingVisual();
         using(var render=surface.RenderOpen()) render.DrawRectangle((dialog??w).Background,null,new Rect(0,0,width,height));
@@ -217,6 +217,93 @@ partial class Board {
             if(mode=="run")Preview(675,590,"synthetic-recovery-review.png",review);
             CheckDialog(review);
         }
+        var older=new WorkflowRunner{
+            recovered=true,provenance="Codex Desktop · "+pull.last,directory=folder,fingerprint=new string('d',64),
+            commands=new[]{@"python gather.py --limit 12",@"python publish.py --output reports\earlier.xml"}};
+        var recentVersion=new WorkflowVersion{at=archive.last,source="Codex Desktop",times=new[]{archive.uses[0].time},
+            outputs=archive.workflow.outputs,runner=recovered};
+        var olderVersion=new WorkflowVersion{at=pull.last,source="Codex Desktop",times=new[]{pull.uses[0].time},
+            refs=new[]{pull.uses[0].@ref},outputs=new[]{folder+@"\reports\earlier.xml"},runner=older};
+        archive.workflow.versions=new[]{recentVersion,olderVersion};
+        var versions=Get<ComboBox>("WorkflowVersionPicker");
+        archive.workflow.outputs=recentVersion.outputs.Concat(olderVersion.outputs).ToArray();
+        string originalDate=olderVersion.at;
+        olderVersion.at=recentVersion.at;
+        Apply(all,false);
+        if(olderVersion.Caption==recentVersion.Caption||!olderVersion.Caption.Contains("Attempt"))
+            throw new Exception("Two runs in the same minute need distinct labels.");
+        olderVersion.at=originalDate;
+        Apply(all,false);
+        foreach(string term in new[]{"earlier.xml","--limit 12"}){
+            query.Text=term;
+            if(Current==null||Current.visible.Length!=1||displayedWorkflow.runner!=older||versions.SelectedItem!=olderVersion)
+                throw new Exception("Search selected the wrong historical commands for "+term);
+            day=recentVersion.Date;Refilter();
+            if(list.Items.Count!=0)throw new Exception("Historical match leaked onto a different date.");
+            day="";Refilter();
+        }
+        query.Text="articles.xml --limit 12";
+        if(list.Items.Count!=0)throw new Exception("Combined search terms matched across versions.");
+        query.Text="--limit 40";
+        if(Current==null||Current.visible.Length!=1||displayedWorkflow.runner!=recovered)
+            throw new Exception("Latest commands leaked into a historical run.");
+        query.Clear();
+        day=pull.last.Substring(0,10);
+        Apply(all,false);
+        if(Current==null||Current.workflow.runner!=older||displayedWorkflow.runner!=older||
+           versions.SelectedItem!=olderVersion||Get<TextBlock>("WorkflowNotice").Visibility==Visibility.Visible||
+           Btn("WorkflowRun").Content.ToString()!="Review 2 steps…"||
+           !Get<StackPanel>("WorkflowFiles").Children.OfType<DockPanel>().Any(r=>r.ToolTip.ToString().EndsWith("earlier.xml")))
+            throw new Exception("Selecting a day did not select that day's workflow steps.");
+        Preview(1134,870,"synthetic-version.png");
+        foreach(var mode in new[]{"run","schedule"}){
+            var check=BuildWorkflowDialog(Current,mode,noAction,displayedWorkflow);
+            if(!check.Title.Contains("2 steps on Windows")||!FormBody(check).Children.OfType<TextBox>()
+                .Where(b=>b.Name.StartsWith("RecoveredStep")).Select(b=>b.Text).SequenceEqual(older.commands))
+                throw new Exception("Wrong workflow version reviewed for "+mode);
+            if(mode=="run")Preview(675,590,"synthetic-version-review.png",check);
+            CheckDialog(check);
+        }
+        versions.SelectedItem=recentVersion;
+        var notice=Get<TextBlock>("WorkflowNotice");
+        if(displayedWorkflow.runner!=recovered||notice.Visibility!=Visibility.Visible||
+           !notice.Text.Contains(olderVersion.Date)||!notice.Text.Contains(recentVersion.Date))
+            throw new Exception("Selecting a different version obscured the date mismatch.");
+        Preview(1134,870,"synthetic-version-warning.png");
+        Apply(all,true);
+        if(displayedWorkflow.runner!=recovered)throw new Exception("Scan lost the explicit selection.");
+        versions.SelectedItem=olderVersion;
+        olderVersion.runner=null;
+        olderVersion.issue="No complete steps for that date.";
+        Apply(all,true);
+        if(list.Items.Count!=0)throw new Exception("Unavailable date was silently replaced with a newer version.");
+        workflowFilter.SelectedIndex=0;
+        if(displayedWorkflow.runner!=null||Btn("WorkflowRun").IsEnabled||Btn("WorkflowSchedule").IsEnabled)
+            throw new Exception("Stale selected version remains actionable after refresh.");
+        ResetFilters();
+        day=olderVersion.Date;Refilter();
+        if(displayedWorkflow.runner!=null||!Get<TextBlock>("WorkflowTimes").Text.Contains(olderVersion.issue))
+            throw new Exception("An incomplete date lost its explanation.");
+        versions.SelectedItem=recentVersion;
+        if(displayedWorkflow.runner!=recovered||notice.Visibility!=Visibility.Visible)
+            throw new Exception("Explicitly selecting a complete version failed.");
+        olderVersion.runner=older;olderVersion.issue=null;
+        archive.workflow.runner=runner;
+        ResetFilters();Apply(all,true);
+        if(displayedWorkflow.runner!=runner||!displayedWorkflow.selected.saved)
+            throw new Exception("A recovered version replaced a saved schedule.");
+        versions.SelectedItem=olderVersion;
+        if(displayedWorkflow.runner!=older||Btn("WorkflowSchedule").Visibility==Visibility.Visible||
+           !Btn("WorkflowRun").IsEnabled||archive.workflow.runner!=runner)
+            throw new Exception("Choosing a historical version changed the scheduled plan.");
+        var receipt=new Use{at=archive.last,source="Service Board",fingerprint=older.fingerprint};
+        if(archive.workflow.ForHistory(new[]{receipt},"").runner!=older||
+           !archive.workflow.SearchPlan(receipt).Contains("earlier.xml")||archive.workflow.SearchPlan(receipt).Contains("articles.xml"))
+            throw new Exception("Receipt does not resolve the reviewed version.");
+        archive.workflow.runner=recovered;
+        archive.workflow.versions=null;
+        versionChoice=null;
+        workflowFilter.SelectedIndex=5;
         recovered.commands=Enumerable.Range(1,15).Select(i=>"python batch.py --step "+i).ToArray();
         CheckDialog(BuildWorkflowDialog(archive,"schedule",noAction));
         recovered.commands=null;
@@ -303,6 +390,7 @@ partial class Board {
     }
     public void TestView(){
         BuildWindow();
+        OnboardingChecks();LibrarySearchChecks();DatasetExplorerChecks();DatasetChecks();ActivityChecks();
         var viewData=SampleData();
         Apply(viewData,true);
         Preview(1134,870,"synthetic-board.png");

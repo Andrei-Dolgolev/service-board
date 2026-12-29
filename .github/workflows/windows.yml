@@ -42,16 +42,20 @@ jobs:
 
           Run the installer and choose **Install**. Node.js is included. No terminal, administrator account or separate build is needed.
 
-          Open **History sources**, choose Codex, Claude Code or Antigravity, then find an app in **Local services** or a report, feed or scheduled job in **Workflows**.
+          Open **All activity** to find work from Codex, Claude Code and Antigravity in one place.
 
-          ### Workflows
+          ### What’s new in 0.8.0
 
-          - Search for an output file to find the scripts that produced it. Use **Ready to run** to filter jobs you can repeat.
-          - Review recovered Python or Node.js commands on Windows and Ubuntu on WSL before you choose **Run now**.
-          - Use **Schedule daily** for recurring jobs. Schedules are opt-in. Existing external schedules stay read-only.
-          - Choose **Guide** beside **Library** to learn what each category contains.
+          - Expand a project to see what happened across days and agent sessions each month. Pick a day on the calendar or switch to **All events** for the exact sequence.
+          - Choose **Session** to follow a workflow from the scripts that ran to the file they produced. Reopen a verified Codex thread or view an available local transcript.
+          - Open a service or workflow and press **Alt+Left** to return to the same date, filters and position.
 
-          [See the walkthrough and screenshots](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md#run-a-workflow-again)
+          [See the Activity screenshots](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md#all-activity)
+
+          ### Also new since 0.5.0
+
+          - Search across categories and filter workflows by **Ready to run**. Review a dated version before running or scheduling it.
+          - Explore SQLite, RSS, Atom, CSV, TSV, JSON and JSON Lines files in **Datasets**. Inspect row counts and formatted JSON with read-only queries.
 
           Close Service Board before upgrading. Existing local history stays on your PC. This installer is unsigned, so Windows may show an unknown publisher warning.
 

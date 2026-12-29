@@ -32,7 +32,7 @@ test('A proposal only uses one actual batch and never silently strips unsupporte
   assert.deepEqual(seq.steps.map(s=>s.target),['collect_catalog.py','render_catalog.py']);
   assert.deepEqual(seq.steps[0].args,['--limit','3']);
   assert.match(seq.provenance,/2 failed or repeated/);
-  assert.match(selectSequence(card,indexSteps([...rows.slice(0,3),make(publish,3,{turn:'other'})])).issue,/single recorded/);
+  assert.match(selectSequence(card,indexSteps([...rows.slice(0,3),make(publish,3,{turn:'other'})])).issue,/every script/);
   assert.match(selectSequence(card,indexSteps([...rows.slice(0,3),make(publish,3,{state:'failed'})])).issue,/successfully/);
   assert.match(selectSequence(card,indexSteps([...rows.slice(0,3),make(publish,3,{invocation:undefined})])).issue,/unsupported/);
   assert.match(selectSequence(card,indexSteps([])).issue,/No complete command/);
@@ -61,6 +61,107 @@ test('Inspection proposes a review without authorizing a timer, pins commands an
   await assert.rejects(verifySequence(c,null,mock),/invalid/);
 });
 
+test('Dated runs keep distinct arguments and failed attempts, inspecting shared script files once',async t=>{
+  const rows=[make(run,1),make(publish,2,{outputs:[cwd+'/summary.html']}),
+    make(run,86401,{turn:'second'}),make(publish.replace('summary','updated'),86402,{turn:'second',outputs:[cwd+'/updated.html']}),
+    make(run,172801,{turn:'third'}),make(publish,172802,{turn:'third',state:'failed'})];
+  const db=memory(t,rows);
+  let inspected=0;
+  const inspect=async steps=>{
+    inspected+=steps.length;
+    return steps.map(()=>({hash:'a'.repeat(64),interpreter:'/usr/bin/python3',problem:''}));
+  };
+  await recover(db,workflowCards(rows),null,inspect);
+  const card=workflows(db,[]).cards[0],wf=card.workflow;
+  assert.equal(inspected,2);
+  assert.equal(wf.runner,undefined,'never silently fall back to an older successful command');
+  assert.equal(wf.versions.length,3);
+  const [failed,second,first]=wf.versions;
+  assert.match(failed.issue,/successfully/);
+  assert.equal(failed.runner,null);
+  assert.equal(second.at,card.uses[2].at);
+  assert.equal(second.source,'Agent');
+  assert.deepEqual(second.times,[rows[3].time,rows[2].time]);
+  assert.deepEqual(second.refs,[rows[3].ref,rows[2].ref]);
+  assert.deepEqual(second.scripts,[rows[2].script,rows[3].script]);
+  assert.deepEqual(second.outputs,[cwd+'/updated.html']);
+  assert.deepEqual(first.outputs,[cwd+'/summary.html']);
+  assert.match(second.runner.commands[1],/updated\.html$/);
+  assert.match(first.runner.commands[1],/summary\.html$/);
+  for(const entry of [second,first]){
+    assert.ok(!entry.runner.steps&&!entry.runner.older&&!entry.runner.version);
+    assert.equal(entry.runner.timerEnabled,false);
+  }
+  const plan=JSON.parse(db.prepare('SELECT data FROM workflow_recovery').get().data).older[0];
+  plan.version.times=first.times;
+  await assert.rejects(verifySequence(plan,null,inspect),/invalid/);
+});
+
+test('Interleaved turns stay separate, including identical invocations and runs without a turn ID',async t=>{
+  const rows=[make(run,1),make(run,2,{session:'other'}),make(publish,3),make(publish,4,{session:'other'}),
+    ...[6000,12000].flatMap(t=>[make(run,t,{turn:''}),make(publish,t+1,{turn:''})])];
+  const db=memory(t,rows);
+  await recover(db,workflowCards(rows),null,async steps=>steps.map(()=>({hash:'a'.repeat(64),interpreter:'/usr/bin/python3'})));
+  const {versions,runner}=workflows(db,[]).cards[0].workflow;
+  assert.deepEqual(versions.map(v=>v.times),[[7,6],[5,4],[3,1],[2,0]].map(group=>group.map(i=>rows[i].time)));
+  assert.equal(versions[0].runner.fingerprint,runner.fingerprint);
+  assert.equal(new Set(versions.map(v=>v.runner.fingerprint)).size,4);
+});
+
+test('A selected historical version stays pinned for scheduling, while one-off runs and stale reviews remain isolated',
+  {skip:process.platform!=='win32'?'Windows integration':false},async t=>{
+    const tmp=mkdtempDisposableSync(join(process.cwd(),'Sample history '));
+    t.after(()=>tmp.remove());
+    const script=join(tmp.path,'publish.mjs');
+    writeFileSync(script,"import fs from 'node:fs'; fs.writeFileSync('receipt.txt',process.argv[3]||'default')");
+    const receipt=()=>readFileSync(join(tmp.path,'receipt.txt'),'utf8');
+    const rows=['older','recent'].map((name,i)=>{
+      const invocation=workflowInvocation('node publish.mjs --output '+name+'.xml',tmp.path);
+      return make(run,86400*i,{invocation,turn:name,script,location:tmp.path,outputs:[join(tmp.path,name+'.xml')]});
+    });
+    const db=memory(t,rows),cards=workflowCards(rows),id=cards[0].id;
+    await recoverRunners(db,cards);
+    const view=()=>workflows(db,[]).cards[0];
+    const [recent,older]=view().workflow.versions.map(v=>v.runner.fingerprint);
+    const jobs=[],timers=[];
+    const request=(action,fingerprint,time)=>controlRunner(db,{action,id,fingerprint,time,script},
+      {app:tmp.path,stateDir:tmp.path,lookup:view,background:async k=>jobs.push(k),timer:async r=>{timers.push(r);return {next:''};}});
+    await request('run',older);
+    assert.ok(view().workflow.busy);
+    await assert.rejects(request('run',recent),/in progress/);
+    assert.ok((await work(db,jobs.shift())).ok);
+    assert.equal(receipt(),'older.xml');
+    assert.equal(view().uses[0].fingerprint,older);
+    assert.equal(view().workflow.runner.fingerprint,recent);
+    assert.equal(view().workflow.runner.state,'');
+    assert.equal(view().workflow.versions[1].runner.state,'completed');
+    await request('schedule',older,'08:30');
+    assert.equal(timers[0].fingerprint,older);
+    assert.equal(view().workflow.runner.fingerprint,older);
+    assert.equal(view().workflow.runner.schedule,'08:30');
+    assert.equal(view().workflow.runner.older,undefined);
+    await assert.rejects(request('daily',recent),/review/i);
+    await assert.rejects(request('schedule',recent,'11:00'),/review/i);
+    await assert.rejects(request('schedule',recent,''),/review/i);
+    assert.equal(timers.length,1);
+    await request('run',recent);
+    assert.ok((await work(db,jobs.shift())).ok);
+    assert.equal(receipt(),'recent.xml');
+    assert.ok((await request('daily',older)).ok);
+    assert.equal(receipt(),'older.xml');
+    await request('schedule',older,'');
+    assert.equal(view().workflow.runner.fingerprint,recent);
+    await request('configure');
+    const saved=view().workflow.runner;
+    assert.ok(!saved.recovered);
+    await assert.rejects(request('schedule',older,'11:00'),/review/i);
+    await request('run',older);
+    await recoverRunners(db,workflowCards(rows.slice(1)));
+    assert.equal((await work(db,jobs.shift())).ok,false);
+    await assert.rejects(request('run',older),/review/i);
+    assert.equal(view().workflow.runner.fingerprint,saved.fingerprint);
+  });
+
 test('Literal directory prefix is data only. Antigravity inference requires absolute arguments.',()=>{
   function invocation(cmd,kind='codex'){
     const hits=[],ctx={};
@@ -77,7 +178,7 @@ test('Literal directory prefix is data only. Antigravity inference requires abso
 
 test('Windows recovers two Node steps with real arguments and cwd, then stops stale daily runs',
   {skip:process.platform!=='win32'?'Windows integration':false},async t=>{
-    const tmp=mkdtempDisposableSync(join(import.meta.dirname,'..','Sample batch '));
+    const tmp=mkdtempDisposableSync(join(process.cwd(),'Sample batch '));
     t.after(()=>tmp.remove());
     const file=join(tmp.path,'collect_weekly.mjs'),receipt=join(tmp.path,'sample.json');
     writeFileSync(file,"import {writeFileSync} from 'node:fs'; writeFileSync('sample.json',JSON.stringify(process.argv.slice(2)))");

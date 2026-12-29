@@ -17,7 +17,7 @@ partial class Board {
             "One job can appear in several places. Look for an exported file in Scripts & files, or open Workflows to see how the agent made it.",680,748);
         foreach(var i in navigation){
             if(i==0)dialog.Section("Find your work");
-            if(i==2)dialog.Section("Inspect agent activity");
+            if(i==ActivitySection)dialog.Section("Inspect agent activity");
             if(i==5)dialog.Section("Organize your library");
             var row=new DockPanel{Margin=new Thickness(0,9,0,0)};
             row.Children.Add(new System.Windows.Shapes.Path{
@@ -27,7 +27,7 @@ partial class Board {
             row.Children.Add(new TextBlock{Text=sectionHelp[i],FontSize=13,Style=(Style)w.FindResource("body")});
             dialog.Body.Children.Add(row);
             if(i==WorkflowSection)dialog.Body.Children.Add(new TextBlock{
-                Text="One-time jobs have no known schedule, even if they ran often. Scheduled jobs have a timer. Ready to run shows jobs you can review and start here.",
+                Text="On demand means no known schedule. Scheduled jobs have a timer. Ready to run shows jobs you can review and start here.",
                 Style=(Style)w.FindResource("body"),Margin=new Thickness(0,7,0,0),FontSize=13,Background=ColorBrush("#EDF7F3"),
                 Padding=new Thickness(9,6,9,6)});
         }
@@ -125,46 +125,115 @@ partial class Board {
         Btn("WorkflowSetup").Click+=delegate{WorkflowAction("configure");};
         Btn("WorkflowRun").Click+=delegate{WorkflowAction("run");};
         Btn("WorkflowSchedule").Click+=delegate{WorkflowAction("schedule");};
+        var picker=Get<ComboBox>("WorkflowVersionPicker");
+        picker.SelectionChanged+=delegate{
+            var choice=picker.SelectedItem as WorkflowVersion;
+            if(bindingVersion||choice==null||Current==null||Current.workflow==null)return;
+            versionChoice=choice.Key;
+            ShowWorkflowPlan(Current.workflow.WithVersion(choice));
+        };
         var watch=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
         watch.Tick+=delegate{
-            if(view!=null&&view.services.Any(p=>p.workflow!=null&&p.workflow.runner!=null&&p.workflow.CurrentState=="running"))
+            if(view!=null&&view.services.Any(p=>p.workflow!=null&&p.workflow.kind=="once"&&p.workflow.CurrentState=="running"))
                 Reload(false);
         };
         w.Loaded+=delegate{watch.Start();};
         w.Closed+=delegate{watch.Stop();};
     }
 
+    bool bindingVersion;
+    string versionScope,versionChoice;
+    WorkflowInfo displayedWorkflow;
+
     void WorkflowDetails(Project p){
         var wf=p.workflow;
+        displayedWorkflow=null;
         var files=Get<StackPanel>("WorkflowFiles");
         files.Children.Clear();
         Show("WorkflowPanel",p.IsWorkflow&&wf!=null);
         bool editable=p.IsWorkflow&&wf!=null&&wf.kind=="once";
         Show("WorkflowActions",editable);
-        if(!p.IsWorkflow||wf==null)return;
+        if(!p.IsWorkflow||wf==null){versionScope=versionChoice=null;return;}
+        var context=String.Join("\n",p.id,day,year.Text,SelectedSource,scope.Text,query.Text);
+        if(context!=versionScope){versionScope=context;versionChoice=null;}
+        var choices=new List<WorkflowVersion>(wf.versions??new WorkflowVersion[0]);
+        if(wf.saved!=null)choices.Insert(0,wf.saved);
+        if(wf.selected!=null&&!choices.Contains(wf.selected))choices.Insert(0,wf.selected);
+        foreach(var group in choices.GroupBy(v=>new{v.at,v.source})){
+            int n=group.Count();
+            bool duplicate=n>1;
+            foreach(var version in group)version.attempt=duplicate?n--:0;
+        }
+        if(Has(versionChoice)){
+            var kept=choices.Find(v=>v.Key==versionChoice);
+            if(kept==null){
+                kept=new WorkflowVersion{at="Selection changed",issue="The selected steps changed on refresh. Choose a version to review again."};
+                choices.Insert(0,kept);
+            }
+            wf=wf.WithVersion(kept);
+        }
+        var picker=Get<ComboBox>("WorkflowVersionPicker");
+        bindingVersion=true;
+        try {
+            picker.ItemsSource=choices;
+            picker.SelectedItem=wf.selected;
+            Show("WorkflowVersionPanel",editable&&choices.Count>1);
+        }finally{bindingVersion=false;}
+        ShowWorkflowPlan(wf);
+        Text("Tag",p.visible.Length>0?"Recorded activity":"No run date recorded");
+    }
+
+    static string VersionNotice(WorkflowInfo wf){
+        if(!Has(wf.activityDate)||wf.selected==null||wf.runner==null)return "";
+        string prefix="Viewing activity on "+wf.activityDate+". ";
+        if(wf.selected.saved)return prefix+"Using the saved "+(wf.runner.HasTimer?"daily schedule.":"script.");
+        if(!Has(wf.selected.Date)||!Regex.IsMatch(wf.selected.Date,@"^\d{4}-\d\d-\d\d$"))
+            return prefix+"These steps have no verified date.";
+        return wf.activityDate==wf.selected.Date?"":prefix+"Using steps from "+wf.selected.Date+".";
+    }
+    void ShowWorkflowPlan(WorkflowInfo wf){
+        displayedWorkflow=wf;
+        bool editable=wf.kind=="once";
         bool scheduled=wf.kind=="scheduled";
         bool warning=wf.NeedsAttention;
         var lines=new List<string>();
         var runner=editable?wf.runner:null;
         bool available=wf.ReadyToRun;
+        bool otherPlan=wf.saved!=null&&wf.saved!=wf.selected;
+        string notice=VersionNotice(wf);
+        Text("WorkflowNotice",notice);
+        Show("WorkflowNotice",Has(notice));
         Show("WorkflowRun",runner!=null);
-        Show("WorkflowSchedule",runner!=null);
-        Btn("WorkflowSetup").Content=runner==null?"Set up run":"Run settings";
-        Btn("WorkflowSetup").Style=(Style)w.FindResource(runner==null?"primary":"ghost");
+        Show("WorkflowSchedule",runner!=null&&!otherPlan);
+        Btn("WorkflowSetup").Content=otherPlan?"Saved settings":runner==null?"Set up run":"Run settings";
+        Btn("WorkflowSetup").Style=(Style)w.FindResource(runner==null&&!otherPlan?"primary":"ghost");
         Btn("WorkflowSetup").IsEnabled=wf.CurrentState!="running";
-        Btn("WorkflowRun").Content=wf.CurrentState=="running"?"Running…":"Run now";
+        Btn("WorkflowRun").Content=wf.CurrentState=="running"?"Running…":
+            runner==null||runner.IncompleteReview?"Review steps…":"Review "+runner.Steps+"…";
         Btn("WorkflowRun").IsEnabled=available;
-        Btn("WorkflowSchedule").IsEnabled=available||runner!=null&&runner.HasTimer&&wf.CurrentState!="running";
-        Btn("WorkflowSchedule").Content=runner!=null&&runner.HasTimer?"Edit schedule":"Schedule daily";
+        Btn("WorkflowSchedule").IsEnabled=!otherPlan&&(available||runner!=null&&runner.HasTimer&&wf.CurrentState!="running");
+        Btn("WorkflowSchedule").Content=runner!=null&&runner.HasTimer?"Edit schedule":"Schedule daily…";
         if(runner!=null){
             var cadence=runner.HasTimer?(runner.timerEnabled?"Daily at ":"Schedule off · ")+runner.schedule:"On demand";
-            Text("WorkflowState",cadence+"   ·   "+wf.StateLabel);
+            Text("WorkflowState",cadence+"   ·   "+wf.Availability+"   ·   "+runner.SystemName);
             if(runner.recovered){
                 if(runner.IncompleteReview)lines.Add("The recovered steps are incomplete. Scan again or choose your own script.");
-                else lines.Add(RecoveryDescription(runner));
+                else if(wf.selected==null||wf.selected.saved||Get<StackPanel>("WorkflowVersionPanel").Visibility!=Visibility.Visible)
+                    lines.Add(RecoveryDescription(runner));
+                else {
+                    var outputs=wf.selected.outputs;
+                    if(outputs!=null&&outputs.Length>0&&Has(outputs[0])){
+                        string name=outputs[0].Split('\\','/').Last();
+                        if(name.Length>52)name=name.Substring(0,32)+"…"+name.Substring(name.Length-16);
+                        lines.Add("Output   "+name+(outputs.Length>1?"   + "+(outputs.Length-1)+" more":""));
+                    }
+                }
             }
             if(Has(runner.problem))lines.Add(runner.problem);
-            if(Has(runner.last))lines.Add((wf.CurrentState=="running"?"Started    ":"Last run    ")+runner.last);
+            if(Has(runner.last)){
+                string result=runner.state=="failed"?"Failed":runner.state=="completed"?"Completed":runner.state=="running"?"Running":"";
+                lines.Add("Last run    "+runner.last+(Has(result)?"   ·   "+result:""));
+            }
             if(runner.timerEnabled&&Has(runner.next))lines.Add("Next run    "+runner.next);
             if(Has(runner.message))lines.Add(runner.message);
             if(lines.Count==0)lines.Add("Ready to run "+(runner.script??"").Split('\\','/').Last()+" with no arguments.");
@@ -174,15 +243,18 @@ partial class Board {
             if(Has(wf.outcome)&&wf.outcome!=wf.StateLabel)lines.Add(wf.outcome);
             if(Has(wf.lastSuccess))lines.Add((scheduled?"Last success    ":"Last successful step    ")+wf.lastSuccess);
             if(Has(wf.next))lines.Add("Next run    "+wf.next);
-            Text("WorkflowState",(scheduled?"Scheduled":"One-time")+(wf.state=="scheduled"?"":"   ·   "+wf.StateLabel));
+            Text("WorkflowState",scheduled?"Scheduled"+(wf.state=="scheduled"?"":"   ·   "+wf.StateLabel):
+                "On demand   ·   "+wf.Availability);
         }
+        if(otherPlan)lines.Add(wf.saved.runner.HasTimer?"Your daily schedule keeps its saved steps.":"Select Saved script to manage its schedule.");
         Get<Border>("WorkflowSummary").Background=ColorBrush(warning?"#FFF5E7":"#F1F6F7");
         Get<TextBlock>("WorkflowState").Foreground=ColorBrush(warning?"#8F521F":"#12654F");
         Text("WorkflowTimes",String.Join("\n",lines));
         Show("WorkflowTimes",lines.Count>0);
-        WorkflowFileList(files,"Linked files",wf.outputs,false);
-        WorkflowFileList(files,"Recorded scripts",wf.scripts,true);
-        Text("Tag",p.visible.Length>0?"Recorded activity":"No run date recorded");
+        var files=Get<StackPanel>("WorkflowFiles");
+        files.Children.Clear();
+        WorkflowFileList(files,"Linked files",wf.selected!=null&&wf.selected.outputs!=null?wf.selected.outputs:wf.outputs,false);
+        WorkflowFileList(files,"Recorded scripts",wf.selected!=null&&wf.selected.scripts!=null?wf.selected.scripts:wf.scripts,true);
     }
 
     static bool WorkflowTime(string value){
@@ -224,16 +296,22 @@ partial class Board {
         return n+(n==1?" recovered step":" recovered steps")+"   ·   "+(Has(r.provenance)?r.provenance:"Agent history");
     }
 
-    Window BuildWorkflowDialog(Project p,string mode,Action<string,string> submit){
-        var r=p.workflow.runner;
+    Window BuildWorkflowDialog(Project p,string mode,Action<string,string> submit,WorkflowInfo chosen=null){
+        var wf=chosen??p.workflow;
+        var r=wf.runner;
         bool setup=mode=="configure",daily=mode=="schedule",timed=r!=null&&r.HasTimer;
         bool recovered=r!=null&&r.recovered;
-        string title=setup?(r==null?"Set up run":"Run settings"):daily?(timed?"Edit daily schedule":"Schedule daily"):"Run workflow";
+        if(!setup&&(r==null||daily&&wf.saved!=null&&wf.saved!=wf.selected))
+            throw new InvalidOperationException("Choose a verified version before reviewing this action.");
+        string title=setup?(r==null?"Set up run":"Run settings"):daily?(timed?"Edit daily schedule":"Schedule daily"):"Review workflow";
+        if(!setup)title+="   ·   "+(recovered?r.Steps:"1 script")+" on "+r.SystemName;
         string hint=setup?(recovered?"You can run these steps directly or replace them with a trusted Python or JavaScript file.":
             "Choose a trusted local Python or JavaScript file. You can review it before running."):
             daily?"Windows runs this workflow daily while you’re signed in, even with Service Board closed. A missed run may start later.":
-            recovered?"Review the recovered steps in order, including their original arguments. This runs the current files once with your permissions.":
+            recovered?"Check the recorded commands and arguments. These run the current files once with your permissions.":
             "Check the script and working folder. The script runs once with your Windows account’s permissions.";
+        string notice=VersionNotice(wf);
+        if(!setup&&Has(notice))hint=notice+"\n"+hint;
         var dialog=new DialogSurface(w,title,hint,recovered?700:590,recovered?685:daily?630:535);
         var body=dialog.Body;
         dialog.Section(p.name);
@@ -285,7 +363,7 @@ partial class Board {
             dialog.Section("Interpreter");
             body.Children.Add(dialog.Selectable(r.interpreter,"Interpreter path"));
             if(Has(r.problem))note(r.problem);
-        }else if(Has(p.workflow.recoveryIssue))note(p.workflow.recoveryIssue);
+        }else if(Has(wf.recoveryIssue))note(wf.recoveryIssue);
         if(setup){
             note(timed?"Remove the daily schedule before changing these settings.":
                 "A custom script must run all the steps without arguments from its own folder. Choosing a file only saves it.");
@@ -307,9 +385,9 @@ partial class Board {
         if(setup&&timed){
             dialog.Action("Edit schedule",true).Click+=delegate{finish("editSchedule","");};
         }else{
-            var accept=dialog.Action(setup?"Choose script…":daily?(timed&&r.timerEnabled?"Save schedule":"Enable daily run"):"Run now",true);
+            var accept=dialog.Action(setup?"Choose script…":daily?(timed&&r.timerEnabled?"Save schedule":"Enable daily run"):"Run "+r.Steps,true);
             accept.Name="AcceptWorkflow";
-            accept.IsEnabled=setup||p.workflow.ReadyToRun;
+            accept.IsEnabled=setup||wf.ReadyToRun;
             accept.Click+=delegate{
                 if(daily&&!WorkflowTime(time.Text)){
                     dialog.Feedback("Use 00:00 to 23:59.",time);
@@ -324,18 +402,21 @@ partial class Board {
     sealed class WorkflowReply { public bool ok {get;set;} public string message {get;set;} }
     async void WorkflowAction(string mode){
         var p=Current;
-        if(editing||operating||p==null||!p.IsWorkflow||p.workflow==null||p.workflow.kind!="once")return;
-        var r=p.workflow.runner;
-        if(p.workflow.CurrentState=="running"||(mode!="configure"&&r==null))return;
+        if(editing||operating||p==null||p.IsDayRow||!p.IsWorkflow||p.workflow==null||p.workflow.kind!="once")return;
+        var wf=displayedWorkflow;
+        if(wf==null||wf.CurrentState=="running")return;
+        if(mode=="configure"&&wf.saved!=null)wf=wf.WithVersion(wf.saved);
+        var r=wf.runner;
+        if(mode!="configure"&&r==null)return;
         editing=true;
         try{
             string action=null,value=null;
             Action<string,string> choose=(a,v)=>{action=a;value=v;};
-            BuildWorkflowDialog(p,mode,choose).ShowDialog();
-            if(action=="editSchedule"){action=null;BuildWorkflowDialog(p,"schedule",choose).ShowDialog();}
+            BuildWorkflowDialog(p,mode,choose,wf).ShowDialog();
+            if(action=="editSchedule"){action=null;BuildWorkflowDialog(p,"schedule",choose,wf).ShowDialog();}
             if(action==null)return;
             if(action=="configure"){
-                value=ChooseWorkflowScript(p.workflow);
+                value=ChooseWorkflowScript(wf);
                 if(!Has(value))return;
             }
             var input=new {id=p.id,action=action,script=action=="configure"?value:null,
@@ -344,7 +425,8 @@ partial class Board {
             Text("Status",action=="run"?"Starting workflow…":"Saving workflow settings…");
             var result=await Task.Run(()=>Json().Deserialize<WorkflowReply>(Run("workflow",input)));
             if(!result.ok)throw new InvalidOperationException(result.message);
-            var updated=await Task.Run(()=>Json().Deserialize<View>(Run("status --all --json")));
+            if(action!="run")versionChoice=null;
+            var updated=await Task.Run(()=>Json().Deserialize<View>(Run("status --all --sessions --json")));
             var row=updated.services.FirstOrDefault(q=>q.id==p.id);
             if(OnWorkflows&&row!=null&&!WorkflowMatch(row)){
                 updating=true;workflowFilter.SelectedIndex=0;updating=false;
@@ -476,20 +558,20 @@ partial class Board {
                 Padding=new Thickness(0,14,0,14)});
         }
         public void ConnectionHelp(Action<string> connect) {
-            Section("Connect a Windows history folder");
-            var hint=Caption("Choose an agent to index its local tool records. The board keeps launch history on this computer. Existing connections are refreshed.",13,Muted);
+            Section("Connect another agent");
+            var hint=Caption("Select an agent to scan its Windows history now. Choosing an existing connection refreshes it. Your index stays on this PC.",13,Muted);
             hint.Margin=new Thickness(0,5,0,10);
             Body.Children.Add(hint);
             var choices=new WrapPanel();
             Body.Children.Add(choices);
-            foreach(var kind in new[]{"codex","claude","agy"}){
+            foreach(var kind in new[]{"codex","claude","agy","folder"}){
                 string id=kind;
-                var button=new Button{Content=kind=="codex"?"Codex":kind=="claude"?"Claude Code":"Antigravity",
-                    Style=(Style)board.FindResource("ghost"),Margin=new Thickness(0,1,7,5),Padding=new Thickness(13,7,13,7)};
+                var button=new Button{Content=kind=="folder"?"Choose folder…":"Connect "+AgentTitle(kind),
+                    Style=(Style)board.FindResource(typeof(Button)),Margin=new Thickness(0,1,7,5),Padding=new Thickness(11,7,11,7)};
                 button.Click+=delegate{connect(id);};
                 choices.Children.Add(button);
             }
-            Body.Children.Add(Caption("For Ubuntu and other folders, use service-board add with --root.",12,Muted));
+            Body.Children.Add(Caption("For Ubuntu on WSL or a different location, choose the history folder.",13,Muted));
         }
     }
 
@@ -500,24 +582,16 @@ partial class Board {
             " local folders connected. Service Board checks them every minute while open.",660,735);
         foreach(var source in sources)panel.AddSource(source);
         panel.ConnectionHelp(kind=>{if(connect!=null){connect(kind);panel.Dialog.Close();}});
-        panel.Action("Done",true).IsCancel=true;
+        panel.Action("Close").IsCancel=true;
         return panel.Dialog;
     }
-    async void ShowSources() {
+    void ShowSources() {
         if(view==null||editing||operating)return;
         string kind=null;
         editing=true;
-        try{
-            BuildSourcesDialog(id=>kind=id).ShowDialog();
-            if(kind==null)return;
-            operating=true;Text("Status","Connecting history…");
-            await Task.Run(()=>Run("add "+kind));
-            var data=await Task.Run(()=>Json().Deserialize<View>(Run("status --all --json")));
-            Apply(data,true);
-            var source=data.sources.FirstOrDefault(row=>row.kind==kind);
-            if(source!=null)Text("Status",source.label+"   ·   "+source.status);
-        }catch(Exception e){Text("Status",e.Message);Error(e);}
-        finally{operating=false;editing=false;Poll();}
+        try{BuildSourcesDialog(id=>kind=id).ShowDialog();}
+        finally{editing=false;}
+        if(kind!=null)ConnectAgent(kind);
     }
 
     Window BuildEditorDialog(Project existing) {

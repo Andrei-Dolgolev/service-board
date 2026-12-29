@@ -11,10 +11,10 @@ using System.Windows.Threading;
 public partial class Project {
     internal LiveState live;
     public Visibility liveVisibility {get{return live==null?Visibility.Collapsed:Visibility.Visible;}}
-    public string liveBrush {get{return live==null?"Transparent":live.Running?"#199C70":live.Busy?"#DA8E24":live.Owned?"#3677AF":"#A1AFB8";}}
+    public string liveBrush {get{return live==null?"Transparent":live.Running?"#138161":live.Busy?"#A95C05":live.Owned?"#3677AF":"#788B98";}}
     public bool CanRun {
         get {
-            if(IsWorkflow||live==null||live.Owned||live.Running)return false;
+            if(IsDayRow||IsWorkflow||live==null||live.Owned||live.Running)return false;
             var plan=LaunchPlan.Make(this,live.Port);
             return plan!=null&&(!live.Busy||plan.Flexible);
         }
@@ -31,7 +31,7 @@ partial class Board {
     static Brush ColorBrush(string value){return (Brush)new BrushConverter().ConvertFromString(value);}
     async void OpenCurrent(){
         var p=Current;
-        if(p==null||p.IsWorkflow)return;
+        if(p==null||p.IsDayRow||p.IsWorkflow)return;
         try{
             var link=SafeLink(LinkFor(p));
             if(link==null)return;
@@ -48,6 +48,9 @@ partial class Board {
         }catch(Exception e){Error(e);}
     }
     void WireLive(){
+        Get<TextBlock>("LiveLabel").SizeChanged+=(s,e)=>{
+            if(e.WidthChanged&&Current!=null&&Current.PortChanged)ShowLivePorts(Current);
+        };
         list.AddHandler(Button.ClickEvent,new RoutedEventHandler((sender,e)=>{
             var button=e.OriginalSource as Button;
             var p=button==null?null:button.CommandParameter as Project;
@@ -56,7 +59,7 @@ partial class Board {
             list.SelectedItem=p;ControlWorker(p,false);
         }));
         Btn("StartDocker").Click+=delegate{
-            if(operating||Current==null||Current.live==null||Current.live.Kind!="compose"||!Compose.DesktopAvailable)return;
+            if(operating||Current==null||Current.IsDayRow||Current.live==null||Current.live.Kind!="compose"||!Compose.DesktopAvailable)return;
             if(MessageBox.Show(w,"Open Docker Desktop? Containers configured to start automatically may also start. Choose Run once Docker is ready.",
                 "Start Docker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             try{Compose.OpenDesktop();Text("Status","Opening Docker Desktop…");Poll();}catch(Exception e){Error(e);}
@@ -67,17 +70,15 @@ partial class Board {
         Btn("ManualOnly").Click+=delegate{
             if(view==null)return;
             bool next=!manualOnly;
-            filter.SelectedIndex=0;
             liveOnly=false;manualOnly=next;
-            AttachLive();ResetFilters();
+            preferred="";Refilter();
         };
         Btn("Coverage").Click+=delegate{ShowCoverage();};
         Btn("LiveOnly").Click+=delegate{
             if(view==null)return;
             bool next=!liveOnly;
-            filter.SelectedIndex=0;
             manualOnly=false;liveOnly=next;
-            AttachLive();ResetFilters();
+            preferred="";Refilter();
             if(liveOnly&&w.IsLoaded)Poll();
         };
         heartbeat.Tick+=delegate{Poll();};
@@ -95,16 +96,19 @@ partial class Board {
     void AttachLive(){
         foreach(var p in view.services){
             LiveState state;
-            p.live=!p.IsWorkflow&&states.TryGetValue(p.id,out state)?state:null;
+            p.live=!p.IsWorkflow&&!p.IsDataset&&states.TryGetValue(p.id,out state)?state:null;
         }
-        int manual=view.services.Count(ManualStart);
-        Show("ManualOnly",filter.SelectedIndex==0&&(manual>0||manualOnly));
+    }
+    void LiveFilters(int count,int manual,bool library){
+        Show("LiveOnly",Section==0&&!library);
+        Show("WorkflowFilter",OnWorkflows&&!library);
+        Show("ManualOnly",Section==0&&!library&&(manual>0||manualOnly));
         Btn("ManualOnly").Content=manualOnly?"All services":manual+" manual";
         Btn("ManualOnly").ToolTip=manualOnly?"Show all saved and discovered services":"Show services that need manual startup and why";
-        int count=view.services.Count(p=>p.live!=null&&p.live.Running&&p.live.AliasOf==null&&LaunchPlan.Local(p));
-        Btn("LiveOnly").Content=states.Count==0&&liveError==null?"Checking…":liveOnly?"All services":liveError!=null?"Check failed":count+" running";
-        Btn("LiveOnly").ToolTip=liveOnly?"Show all saved and discovered services":
-            liveError??"Verified local listeners across all sources. Updated every 12 seconds.";
+        int global=view.services.Count(p=>Category(p)==0&&p.live!=null&&p.live.Running&&p.live.AliasOf==null);
+        Btn("LiveOnly").Content=liveOnly?"All services":liveError!=null?"Check failed":states.Count==0&&category.Length>0?"Checking…":count+" running";
+        Btn("LiveOnly").ToolTip=liveOnly?"Show all services with these filters":
+            liveError??(count+" running in this view. "+global+" across all folders. Updated every 12 seconds.");
     }
     async void Poll(){
         if(!w.IsLoaded||view==null||polling||operating||editing)return;
@@ -132,8 +136,15 @@ partial class Board {
         if(p.live.Busy||p.live.Owned)return null;
         return p.live.Port==0?p.url:null;
     }
+    void ShowLivePorts(Project p){
+        var text=Get<TextBlock>("LiveLabel");
+        text.Text=text.ActualWidth<240?"Live "+p.live.Port+"\nSaved "+p.port:
+            "Running on "+p.live.Port+"   ·   Recorded on "+p.port;
+        System.Windows.Automation.AutomationProperties.SetName(text,
+            "Running on port "+p.live.Port+". Recorded on port "+p.port+".");
+    }
     void LiveDetails(Project p){
-        if(p.IsWorkflow){
+        if(p.IsDayRow||p.IsWorkflow||p.IsDataset){
             Show("LivePanel",false);Show("RunService",false);Show("StopService",false);Show("RestartService",false);
             return;
         }
@@ -155,7 +166,12 @@ partial class Board {
         if(busy&&canRun)note+=" Choose another port to run here.";
         if(state!=null&&state.AliasOf!=null&&!active&&!busy)note+=" Shares a workspace with another launch.";
         if(busy&&!canRun&&plan!=null&&plan.Ports.Length>0)note+=" This app needs fixed ports.";
-        Text("LiveLabel",label);Text("LiveNote",note);
+        if(p.PortChanged)ShowLivePorts(p);
+        else{
+            Text("LiveLabel",label);
+            Get<TextBlock>("LiveLabel").ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);
+        }
+        Text("LiveNote",note);Show("LiveNote",Has(note));
         Get<TextBlock>("LiveNote").ToolTip=active&&!managed?
             "The live worker matches this service. The agent label refers to saved history and may differ from the current launcher.":null;
         Get<System.Windows.Shapes.Ellipse>("StateDot").Fill=ColorBrush(state==null?"#9EADB7":p.liveBrush);
@@ -277,7 +293,7 @@ partial class Board {
         return dialog.Dialog;
     }
     async void ControlWorker(Project p,bool stop,bool restart=false){
-        if(operating||view==null||p.IsWorkflow||p.live==null)return;
+        if(operating||view==null||p.IsDayRow||p.IsWorkflow||p.live==null)return;
         operating=true;editing=true;LiveDetails(p);
         Text("Status","Checking listener ownership…");
         try{
