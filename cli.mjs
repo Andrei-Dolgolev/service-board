@@ -57,10 +57,10 @@ try{
   if(Number(process.versions.node.split('.')[0])<24)throw Error('Use Node.js 24 or newer.');
   if(action==='install'){
     install();
-  }else if(action==='open'||action.startsWith('--')&&['--desktop','--cli','--running'].includes(action)){
+  }else if(action==='open'||action.startsWith('--')&&['--desktop','--cli','--running','--workflows'].includes(action)){
     const current=installed();
     if(!existsSync(exe)||(current.version!==pkg.version&&current.channel!=='setup'))install();
-    const child=spawn(exe,args.filter(a=>['--desktop','--cli','--running'].includes(a)),
+    const child=spawn(exe,args.filter(a=>['--desktop','--cli','--running','--workflows'].includes(a)),
       {cwd:dest,detached:true,stdio:'ignore'});
     child.on('error',e=>{console.error(e.message);process.exitCode=1;});
     child.unref();

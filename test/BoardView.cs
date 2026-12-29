@@ -73,6 +73,165 @@ partial class Board {
         if(root.ActualWidth>451||root.ActualHeight>491)throw new Exception("Dialog overflows.");
         dialog.Close();
     }
+    static StackPanel FormBody(Window dialog){
+        return (StackPanel)((DockPanel)dialog.Content).Children.OfType<ScrollViewer>().Single().Content;
+    }
+    void GuideChecks(){
+        var guide=BuildLibraryGuide();
+        Preview(680,715,"synthetic-guide.png",guide);
+        var rows=FormBody(guide).Children.OfType<DockPanel>().ToArray();
+        var labels=rows.Select(r=>r.Children.OfType<TextBlock>().First().Text);
+        if(!labels.SequenceEqual(filter.Items.Cast<SourceChoice>().Select(item=>item.Name))||
+           filter.Items.Cast<SourceChoice>().Any(item=>item.Hint==item.Name||!Has(item.Hint)))
+            throw new Exception("Sidebar and Library guide disagree.");
+        CheckDialog(guide);
+    }
+    void WorkflowChecks(View data){
+        const string folder=@"D:\Samples\Studio";
+        int now=DateTime.Today.Year;
+        var archive=Sample("Newsletter archive","workflow","Codex Desktop",folder,now);
+        archive.workflow=new WorkflowInfo{kind="once",state="completed",lastSuccess=archive.last,recoveryIssue="No complete run found.",
+            scripts=new[]{folder+@"\gather.py",folder+@"\publish.py"},
+            outputs=new[]{folder+@"\reports\index.html",folder+@"\reports\articles.xml",folder+@"\reports\snapshot.zip"}};
+        archive.family="Agent workflow";
+        archive.purpose="Collect and summarize articles for the team newsletter.";
+        archive.uses[0].why="Build report · publish.py · Completed";
+        var pull=Sample("Collector","workflow","Codex Desktop",folder+@"\scripts",now-1);
+        pull.uses[0].why="Collect data · gather.py · Completed";
+        archive.uses=archive.uses.Concat(pull.uses).ToArray();
+        var jobs=new[]{"scheduled","running","failed","incomplete"}.Select((status,index)=>{
+            var task=Sample(new[]{"Daily reports","Backup library","Refresh catalog","Update images"}[index],
+                "workflow","Task Scheduler",folder,now-1);
+            task.family="Scheduled script";
+            task.purpose=new[]{"Generate the daily summary.","Copy the reports to a backup folder.","Refresh product data from the catalog.","Resize product images."}[index];
+            task.workflow=new WorkflowInfo{kind="scheduled",scheduler="Task Scheduler",state=status,schedule="Daily at 08:00",scripts=new[]{folder+@"\run.ps1"}};
+            if(index==0)task.uses=new Use[0];
+            return task;
+        }).ToArray();
+        var all=new View{services=data.services.Concat(new[]{archive}).Concat(jobs).ToArray(),sources=data.sources,
+            scheduleChecks=new[]{new ScheduleCheck{name="Task Scheduler",status="Checked",count=4}}};
+        Section=0;ResetFilters();Apply(all,true);
+        if(Current.IsWorkflow||workflowFilter.Visibility==Visibility.Visible)throw new Exception("Workflow changed default services.");
+        Section=WorkflowSection;
+        if(Current==null||Current.id!=archive.id||Current.visible.Length!=2||list.Items.Count!=5||Current.CanRun||
+            !Get<TextBlock>("Count").Text.Contains("4 scheduled")||
+            new[]{"LivePanel","RunService","StopService","RestartService","Edit","Remind","RecipeBox"}.Any(k=>Get<FrameworkElement>(k).Visibility==Visibility.Visible))
+            throw new Exception("Workflow grouping, isolation or read-only details failed.");
+        if(Get<StackPanel>("WorkflowFiles").Children.OfType<DockPanel>().SelectMany(r=>r.Children.OfType<Button>()).Count(b=>b.Content!=null)!=2)
+            throw new Exception("Scripts or unknown outputs received an Open button.");
+        foreach(var path in new[]{@"C:\x\outside.cmd",@"C:\x\..\bad.html",@"C:\x\bad.lnk",@"\\server\file.html","https://example.test/a.html",@"C:\x\a.pdf:bad.txt"})
+            if(OutputAction(WorkflowPath(path))!=null)throw new Exception("Unsafe workflow path accepted.");
+        Preview(1134,870,"synthetic-workflows.png");
+        if(Btn("WorkflowRun").Visibility!=Visibility.Collapsed||Btn("WorkflowSchedule").Visibility!=Visibility.Collapsed||
+            Btn("WorkflowSetup").Content.ToString()!="Set up run"||!Get<TextBlock>("WorkflowTimes").Text.Contains(archive.workflow.recoveryIssue))
+            throw new Exception("Discovered history became runnable without a trusted script.");
+        Action<string,string> noAction=(action,value)=>{throw new Exception("Unexpected action "+action);};
+        CheckDialog(BuildWorkflowDialog(archive,"configure",noAction));
+        query.Text="articles.xml";
+        if(list.Items.Count!=1||Current.id!=archive.id)throw new Exception("Output search failed.");
+        query.Text="gather.py";
+        if(list.Items.Count!=1||Current.id!=archive.id)throw new Exception("Script search failed.");
+        query.Clear();
+        foreach(int i in new[]{1,2,3,4}){
+            workflowFilter.SelectedIndex=i;
+            if(list.Items.Count!=new[]{5,1,4,1,2}[i])throw new Exception("Workflow status filter failed: "+i);
+        }
+        Preview(844,625,"synthetic-workflows-small.png");
+        workflowFilter.SelectedIndex=2;
+        Apply(all,true);
+        if(list.Items.Count!=4||workflowFilter.SelectedIndex!=2)throw new Exception("Scan lost scheduled filter.");
+        list.SelectedItem=list.Items.Cast<Project>().Single(p=>p.visible.Length==0);
+        if(Current.month!="No run recorded"||Current.agentText!="Task Scheduler")throw new Exception("Undated schedule got an invented run.");
+        if(Get<WrapPanel>("WorkflowActions").Visibility==Visibility.Visible)
+            throw new Exception("External scheduler definitions must remain read-only.");
+        year.SelectedIndex=1;
+        if(list.Items.Cast<Project>().Any(p=>p.visible.Length==0))throw new Exception("Date filter included unknown dates.");
+        ResetFilters();
+        CheckDialog(BuildSchedulesDialog());
+        var runner=archive.workflow.runner=new WorkflowRunner{
+            script=folder+@"\automation\refresh.py",directory=folder+@"\automation",interpreter=@"C:\Tools\Python\python.exe",
+            last=archive.last,state="completed",message="Updated the newsletter with 15 new items.",
+            schedule="09:30",next=now+"-05-05 09:30",timerEnabled=true,fingerprint=new string('b',64)};
+        Apply(all,false);
+        query.Text="refresh.py";
+        if(Current==null||Current.id!=archive.id||!Btn("WorkflowRun").IsEnabled||!Btn("WorkflowSchedule").IsEnabled||
+            Btn("WorkflowSchedule").Content.ToString()!="Edit schedule"||!Get<TextBlock>("WorkflowTimes").Text.Contains(runner.message)||
+            !Get<TextBlock>("WorkflowTimes").Text.Contains(runner.next)||!Get<TextBlock>("WorkflowState").Text.Contains("09:30"))
+            throw new Exception("Run controls or daily timing failed.");
+        Preview(1134,870,"synthetic-runnable.png");
+        var schedule=BuildWorkflowDialog(archive,"schedule",noAction);
+        Preview(580,585,"synthetic-schedule.png",schedule);
+        CheckDialog(schedule);
+        CheckDialog(BuildWorkflowDialog(archive,"run",noAction));
+        CheckDialog(BuildWorkflowDialog(archive,"configure",noAction));
+        workflowFilter.SelectedIndex=2;
+        if(list.Items.Count!=1)throw new Exception("Managed schedule disappeared.");
+        workflowFilter.SelectedIndex=1;
+        if(list.Items.Count!=0)throw new Exception("Managed schedule also counted as one-time.");
+        runner.state="running";
+        workflowFilter.SelectedIndex=3;
+        if(list.Items.Count!=1||Btn("WorkflowRun").IsEnabled||Btn("WorkflowSetup").IsEnabled||Btn("WorkflowSchedule").IsEnabled)
+            throw new Exception("Duplicate workflow start possible.");
+        runner.state="failed";
+        workflowFilter.SelectedIndex=4;
+        if(list.Items.Count!=1||!Btn("WorkflowRun").IsEnabled)throw new Exception("Failed job missing or unable to retry.");
+        runner.problem="File changed.";
+        Apply(all,true);
+        if(Btn("WorkflowRun").IsEnabled||!Btn("WorkflowSchedule").IsEnabled||!Get<TextBlock>("WorkflowTimes").Text.Contains(runner.problem))
+            throw new Exception("Changed script can run or schedule cannot be removed.");
+        runner.timerEnabled=false;
+        runner.problem=runner.timerIssue="Disabled in Windows.";
+        Apply(all,true);
+        if(!Btn("WorkflowRun").IsEnabled||!Btn("WorkflowSchedule").IsEnabled)
+            throw new Exception("A disabled timer blocked an independent manual run.");
+        if(!Json().Deserialize<WorkflowReply>("{\"ok\":true,\"message\":\"Connected\"}").ok)
+            throw new Exception("Cannot deserialize workflow response.");
+        if(!WorkflowTime("00:00")||!WorkflowTime("23:59")||WorkflowTime("24:00")||WorkflowTime("20:60")||WorkflowTime("09:30\n"))
+            throw new Exception("Invalid daily time.");
+        var id=new string('a',32);
+        if(DailyCommand(new[]{"--workflow-run",id,runner.fingerprint})!="workflow-daily "+id+" "+runner.fingerprint)
+            throw new Exception("Valid headless launch refused.");
+        foreach(var args in new[]{new[]{"--workflow-run"},new[]{"--workflow-run",id+" ",runner.fingerprint},
+            new[]{"--workflow-run",id,runner.fingerprint+"\n"},new[]{"--workflow-run",id,runner.fingerprint,"--bad"}}){
+            try{DailyCommand(args);throw new Exception("Invalid headless launch accepted.");}catch(ArgumentException){}
+        }
+        ResetFilters();
+        var recovered=archive.workflow.runner=new WorkflowRunner{
+            recovered=true,provenance="Codex Desktop · "+archive.last,directory=folder,fingerprint=new string('a',64),
+            commands=new[]{@"python gather.py --limit 40",@"python publish.py --output reports\articles.xml"}};
+        Apply(all,false);
+        workflowFilter.SelectedIndex=5;
+        if(list.Items.Count!=1||Current.id!=archive.id||!Btn("WorkflowRun").IsEnabled||!Btn("WorkflowSchedule").IsEnabled||
+           !Get<TextBlock>("WorkflowTimes").Text.Contains("2 recovered steps")||!Get<TextBlock>("WorkflowTimes").Text.Contains(recovered.provenance))
+            throw new Exception("Run controls missing for recovered steps.");
+        Preview(1134,870,"synthetic-recovered.png");
+        foreach(string mode in new[]{"run","schedule","configure"}){
+            var review=BuildWorkflowDialog(archive,mode,noAction);
+            var body=FormBody(review);
+            if(!body.Children.OfType<TextBox>().Where(b=>b.Name.StartsWith("RecoveredStep")&&b.IsReadOnly)
+                   .Select(b=>b.Text).SequenceEqual(recovered.commands)||
+                body.Children.OfType<Button>().Any(b=>b.Name=="UnlinkWorkflow")||
+                !body.Children.OfType<TextBox>().Any(b=>b.Text==folder)||
+                !body.Children.OfType<TextBlock>().Any(b=>b.Text.Contains(recovered.provenance)))
+                throw new Exception("Recovered step order, folder or provenance missing.");
+            if(mode=="run")Preview(675,590,"synthetic-recovery-review.png",review);
+            CheckDialog(review);
+        }
+        recovered.commands=Enumerable.Range(1,15).Select(i=>"python batch.py --step "+i).ToArray();
+        CheckDialog(BuildWorkflowDialog(archive,"schedule",noAction));
+        recovered.commands=null;
+        Apply(all,true);
+        if(list.Items.Count!=0)throw new Exception("Incomplete step list offered as ready.");
+        workflowFilter.SelectedIndex=0;
+        if(Btn("WorkflowRun").IsEnabled||Btn("WorkflowSchedule").IsEnabled)
+            throw new Exception("Incomplete step list can run.");
+        ResetFilters();
+        var noRuns=new View{services=jobs.Take(1).ToArray(),sources=data.sources};
+        Apply(noRuns,true);
+        if(list.Items.Count!=1||Filtered||workflowFilter.SelectedIndex!=0)throw new Exception("Schedule without run history disappeared.");
+        Section=0;Apply(data,true);
+        Console.WriteLine("Passed workflow search, recovered steps, daily scheduling, script confirmations and headless argument checks.");
+    }
     void WorkspaceChecks(View data){
         filter.SelectedIndex=0;
         ResetFilters();
@@ -93,7 +252,7 @@ partial class Board {
         sort.SelectedIndex=0;
         var id=Current.id;
         Btn("Pin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        filter.SelectedIndex=7;
+        Section=7;
         if(list.Items.Count!=1||Current.id!=id||!Current.pinned)throw new Exception("Pinned item missing.");
         Btn("Pin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(list.Items.Count!=0||pins.Count!=0)throw new Exception("Unpin in pinned view failed.");
@@ -186,7 +345,7 @@ partial class Board {
         Apply(viewData,true);
         }
         for(int i=0;i<7;i++){
-            filter.SelectedIndex=i;
+            Section=i;
             if(list.Items.Cast<Project>().Any(p=>i==5?!p.Due:Category(p)!=i))throw new Exception("Mixed activity categories");
             if(list.Items.Count==0)throw new Exception("Empty category "+i);
         }
@@ -251,6 +410,8 @@ partial class Board {
         if(scope.Text!=AllFolders||provider.SelectedIndex!=0||year.SelectedIndex!=0)throw new Exception("Stale dropdown selections.");
         Console.WriteLine("Passed synthetic Funes, artifact, source coverage and menu isolation checks.");
         WorkspaceChecks(viewData);
+        GuideChecks();
+        WorkflowChecks(viewData);
     }
 }
 class BoardViewTest {

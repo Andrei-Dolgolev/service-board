@@ -14,7 +14,7 @@ public partial class Project {
     public string liveBrush {get{return live==null?"Transparent":live.Running?"#199C70":live.Busy?"#DA8E24":live.Owned?"#3677AF":"#A1AFB8";}}
     public bool CanRun {
         get {
-            if(live==null||live.Owned||live.Running)return false;
+            if(IsWorkflow||live==null||live.Owned||live.Running)return false;
             var plan=LaunchPlan.Make(this,live.Port);
             return plan!=null&&(!live.Busy||plan.Flexible);
         }
@@ -31,7 +31,7 @@ partial class Board {
     static Brush ColorBrush(string value){return (Brush)new BrushConverter().ConvertFromString(value);}
     async void OpenCurrent(){
         var p=Current;
-        if(p==null)return;
+        if(p==null||p.IsWorkflow)return;
         try{
             var link=SafeLink(LinkFor(p));
             if(link==null)return;
@@ -95,7 +95,7 @@ partial class Board {
     void AttachLive(){
         foreach(var p in view.services){
             LiveState state;
-            p.live=states.TryGetValue(p.id,out state)?state:null;
+            p.live=!p.IsWorkflow&&states.TryGetValue(p.id,out state)?state:null;
         }
         int manual=view.services.Count(ManualStart);
         Show("ManualOnly",filter.SelectedIndex==0&&(manual>0||manualOnly));
@@ -133,6 +133,10 @@ partial class Board {
         return p.live.Port==0?p.url:null;
     }
     void LiveDetails(Project p){
+        if(p.IsWorkflow){
+            Show("LivePanel",false);Show("RunService",false);Show("StopService",false);Show("RestartService",false);
+            return;
+        }
         bool local=LaunchPlan.Local(p);
         Show("LivePanel",local||ManualStart(p));
         if(!local&&!ManualStart(p))return;
@@ -273,7 +277,7 @@ partial class Board {
         return dialog.Dialog;
     }
     async void ControlWorker(Project p,bool stop,bool restart=false){
-        if(operating||view==null||p.live==null)return;
+        if(operating||view==null||p.IsWorkflow||p.live==null)return;
         operating=true;editing=true;LiveDetails(p);
         Text("Status","Checking listener ownership…");
         try{

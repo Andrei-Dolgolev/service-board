@@ -26,7 +26,8 @@ public class SourceChoice : INotifyPropertyChanged {
     public string Name { get; set; }
     public string Title { get; set; }
     public string Icon {get;set;}
-    public string Hint {get{return Name=="Codex"?"Codex · Unknown client":Name==""?Title:Name;}}
+    public string Description {get;set;}
+    public string Hint {get{return Description??(Name=="Codex"?"Codex · Unknown client":Name==""?Title:Name);}}
     int total;
     public int Count {
         get { return total; }
@@ -40,12 +41,66 @@ public class SourceChoice : INotifyPropertyChanged {
     public event PropertyChangedEventHandler PropertyChanged;
 }
 public class Use { public string at, source, status, why, @ref,location; public long time; }
+public class WorkflowRunner {
+    public string script, interpreter, directory, problem, schedule, next, last, state, message, fingerprint, timerIssue;
+    public bool timerEnabled, recovered;
+    public string[] commands;
+    public string provenance;
+    public bool HasTimer {get{return !String.IsNullOrEmpty(schedule);}}
+    public bool IncompleteReview {
+        get{return recovered&&(commands==null||commands.Length==0||commands.Any(String.IsNullOrWhiteSpace)||
+            !Regex.IsMatch(fingerprint??"",@"\A[a-f0-9]{64}\z"));}
+    }
+    public bool ScriptBlocked {get{return IncompleteReview||!String.IsNullOrEmpty(problem)&&problem!=timerIssue;}}
+}
+public class WorkflowInfo {
+    public string kind, state, schedule, scheduler, next, outcome, lastSuccess, recoveryIssue;
+    public string[] scripts, outputs;
+    public WorkflowRunner runner;
+    public bool Scheduled {get{return kind=="scheduled"||runner!=null&&runner.HasTimer;}}
+    public bool ReadyToRun {get{return kind=="once"&&runner!=null&&!runner.ScriptBlocked&&CurrentState!="running";}}
+    public string CurrentState {
+        get {
+            if(kind!="once"||runner==null)return state;
+            if(runner.state=="running")return "running";
+            if(runner.IncompleteReview||!String.IsNullOrEmpty(runner.problem))return "blocked";
+            return String.IsNullOrEmpty(runner.state)?"ready":runner.state;
+        }
+    }
+    public bool NeedsAttention {
+        get {
+            var value=CurrentState;
+            if(value=="ready")value=state;
+            return value=="blocked"||value=="failed"||value=="incomplete"||
+                (kind=="scheduled"&&Regex.IsMatch(outcome??"",@"^(Failed|Interrupted)\b"));
+        }
+    }
+    public string StateLabel {
+        get {
+            switch(CurrentState) {
+                case "ready":return "Ready";
+                case "blocked":return "Needs review";
+                case "running":return "Running";
+                case "failed":return "Failed";
+                case "incomplete":return "Incomplete";
+                case "completed":return "Completed";
+                case "disabled":return "Disabled";
+                case "scheduled":return "Scheduled";
+                default:return "No run recorded";
+            }
+        }
+    }
+}
+public class ScheduleCheck { public string name, status; public int count; }
 public partial class Project {
     public string id, purpose, location, tags, state, review, url, start, artifact;
     public string first,last,family,status,why,customTags;
     public int count,port;
     public Use[] uses;
     public Use[] visible;
+    public WorkflowInfo workflow;
+    public bool IsWorkflow {get{return status=="workflow";}}
+    public string WorkflowSource {get{return workflow!=null&&!String.IsNullOrEmpty(workflow.scheduler)?workflow.scheduler:family??"Workflow";}}
     public string month {get;set;}
     public string activityText {get;set;}
     public string pathLabel {get{return String.IsNullOrEmpty(location)?"Folder not recorded":location;}}
@@ -54,11 +109,11 @@ public partial class Project {
         var row=(Project)MemberwiseClone();
         row.visible=events;
         var recent=events.FirstOrDefault();
-        if(recent!=null)row.location=recent.location;
+        if(recent!=null&&!IsWorkflow)row.location=recent.location;
         DateTime date;
         bool dated=DateTime.TryParseExact(recent==null?"":recent.at,"yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out date);
         row.Decorate(date,dated);
-        row.month=recent==null?"Saved manually":dated?date.ToString("MMMM yyyy",CultureInfo.InvariantCulture):"Unknown date";
+        row.month=recent==null?(IsWorkflow?"No run recorded":"Saved manually"):dated?date.ToString("MMMM yyyy",CultureInfo.InvariantCulture):"Unknown date";
         row.activityText=recent==null?"":(dated?date.ToString("d MMM HH:mm",CultureInfo.InvariantCulture)+" · ":"")+
             events.Length.ToString("N0")+(events.Length==1?" event":" events");
         return row;
@@ -67,7 +122,7 @@ public partial class Project {
     public Evidence[] evidence;
     public string agentText {
         get {
-            if(visible.Length==0)return "Saved manually";
+            if(visible.Length==0)return IsWorkflow?WorkflowSource:"Saved manually";
             var agents=visible.Select(u=>u.source).Distinct().ToArray();
             return agents[0]+(agents.Length>1?" +"+(agents.Length-1):"");
         }
@@ -76,7 +131,7 @@ public partial class Project {
         String.Join(", ",visible.Select(u=>u.source).Distinct())+"  ·  "+visible[0].at+"  ·  "+family;}}
     public bool Due { get {return !String.IsNullOrEmpty(review) && String.CompareOrdinal(review,DateTime.Today.ToString("yyyy-MM-dd"))<=0 && state!="archived";} }
 }
-public class View { public Project[] services; public Source[] sources; }
+public class View { public Project[] services; public Source[] sources; public ScheduleCheck[] scheduleChecks; }
 
 partial class Board {
     static readonly string Root=Path.GetDirectoryName(typeof(Board).Assembly.Location);
@@ -114,7 +169,11 @@ partial class Board {
                 proc.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
             }
             proc.StandardInput.Close();
-            if(!proc.WaitForExit(action.StartsWith("coverage")?180000:90000)) {proc.Kill(); throw new Exception("Scan took too long. Check your local sources.");}
+            bool daily=action.StartsWith("workflow-daily ",StringComparison.Ordinal);
+            if(!proc.WaitForExit(daily?29*60000:action.StartsWith("coverage")?180000:90000)) {
+                proc.Kill();
+                throw new Exception(daily?"The daily workflow timed out.":"Scan took too long. Check your local sources.");
+            }
             if(proc.ExitCode!=0) throw new Exception(error.Result.Trim());
             return output.Result;
         }
@@ -124,7 +183,7 @@ partial class Board {
     ListBox list;
     TextBox query;
     ListBox provider,filter;
-    ComboBox year,scope;
+    ComboBox year,scope,workflowFilter;
     string SelectedSource {get{return provider.SelectedIndex>0?((SourceChoice)provider.SelectedItem).Name:null;}}
     int monthLimit=2;
     CheckBox children;
@@ -160,7 +219,7 @@ partial class Board {
         return path==target||children.IsChecked==true&&path.StartsWith(target+"/",StringComparison.Ordinal);
     }
     static string Label(string state) {
-        switch(state){case "tool":return "Agent tool call";case "process":return "Process started";case "ready":return "Reported ready";
+        switch(state){case "workflow":return "Workflow activity";case "tool":return "Agent tool call";case "process":return "Process started";case "ready":return "Reported ready";
           case "opened":return "Local app used";case "available":return "Launcher returned local URL";
           case "dispatched":return "Launch command succeeded";case "script":return "Script ran";case "artifact":return "File activity";
           case "attempt":return "Unconfirmed launch";case "contact":return "HTTP response";default:return "Saved manually";}
@@ -173,6 +232,7 @@ partial class Board {
             case "contact":return 2;
             case "tool":return 3;
             case "attempt":return 4;
+            case "workflow":return WorkflowSection;
             default:return -1;
         }
     }
@@ -232,7 +292,7 @@ partial class Board {
     }
     void Refilter() {
         if(updating||view==null||category==null) return;
-        var prev=preferred??(Current==null?"":Current.rowKey); preferred=null;
+        var prev=preferred??(Current==null?"":Current.IsWorkflow?Current.id:Current.rowKey); preferred=null;
         var scroller=preserveList?Descendant<ScrollViewer>(list):null;
         var offset=scroller==null?0:scroller.VerticalOffset;
         Show("Hint",query.Text.Length==0);
@@ -243,8 +303,8 @@ partial class Board {
         Show("Descendants",HasFolder&&scope.Text!=Unknown);
         var terms=Regex.Split(query.Text.Trim(),@"\s+");
         var selected=SelectedSource;
-        var matches=category.Where(p=>(!liveOnly||p.live!=null&&p.live.Running&&p.live.AliasOf==null)&&(!manualOnly||ManualStart(p))&&(recallIds==null||recallIds.Contains(p.id))).ToArray();
-        Text("ListTitle",liveOnly?"Running now":manualOnly?"Manual start":sections[filter.SelectedIndex]);
+        var matches=category.Where(p=>(!liveOnly||p.live!=null&&p.live.Running&&p.live.AliasOf==null)&&(!manualOnly||ManualStart(p))&&(!OnWorkflows||WorkflowMatch(p))&&(recallIds==null||recallIds.Contains(p.id))).ToArray();
+        Text("ListTitle",liveOnly?"Running now":manualOnly?"Manual start":sections[Section]);
         AttachLive();
         var sourceCounts=provider.Items.Cast<SourceChoice>().ToDictionary(s=>s.Name,s=>new HashSet<string>());
         Func<Use,bool> fromSource=u=>selected==null||u.source==selected;
@@ -254,17 +314,26 @@ partial class Board {
         var timeline=new List<Project>();
         foreach(var p in matches){
             var common=String.Join(" ",new[]{p.name,p.shortTitle,p.purpose,p.start,p.status=="tool"?"":p.customTags,p.url,p.family,p.artifact});
-            var filtered=p.uses.Where(u=>InScope(u.location)&&
+            if(p.workflow!=null)common+=" "+String.Join(" ",new[]{p.workflow.scheduler,p.workflow.schedule,p.workflow.StateLabel,p.workflow.outcome,
+                p.location,String.Join(" ",p.workflow.scripts??new string[0]),String.Join(" ",p.workflow.outputs??new string[0])});
+            if(p.workflow!=null&&p.workflow.runner!=null){
+                var runner=p.workflow.runner;
+                common+=" "+runner.script+" "+(runner.HasTimer?"daily "+runner.schedule:"")+
+                    (runner.recovered?" recovered "+runner.provenance+" "+String.Join(" ",runner.commands??new string[0]):"");
+            }
+            var filtered=p.uses.Where(u=>(InScope(u.location)||p.IsWorkflow&&InScope(p.location))&&
                 search(common+" "+u.at+" "+u.location+" "+u.why+" "+u.source+" "+u.@ref)).ToArray();
             calendarEvents.AddRange(filtered.Where(u=>fromSource(u)&&u.at.Length>=10));
             var period=filtered.Where(u=>day!=""?u.at.StartsWith(day):year.SelectedIndex<=0||u.at.StartsWith((string)year.SelectedItem)).ToArray();
-            bool manual=p.status=="manual"&&day==""&&year.SelectedIndex<=0&&InScope(p.location)&&search(common+" "+p.location);
-            if(period.Length>0||manual)sourceCounts[""].Add(p.id);
+            bool undated=(p.status=="manual"||p.IsWorkflow&&p.uses.Length==0)&&day==""&&year.SelectedIndex<=0&&InScope(p.location)&&search(common+" "+p.location);
+            string origin=p.IsWorkflow?p.WorkflowSource:"Manual";
+            if(period.Length>0||undated)sourceCounts[""].Add(p.id);
             foreach(var key in period.Select(u=>u.source).Where(Has).Distinct())sourceCounts[key].Add(p.id);
-            if(manual)sourceCounts["Manual"].Add(p.id);
-            var groups=period.Where(fromSource).GroupBy(u=>(grouped&&u.at.Length>=7?u.at.Substring(0,7):"")+"|"+Canonical(u.location));
+            if(undated)sourceCounts[origin].Add(p.id);
+            // A workflow can span directories and months. Keep it together under its latest matching date.
+            var groups=period.Where(fromSource).GroupBy(u=>p.IsWorkflow?"":(grouped&&u.at.Length>=7?u.at.Substring(0,7):"")+"|"+Canonical(u.location));
             foreach(var group in groups)timeline.Add(p.Slice(group.ToArray()));
-            if(manual&&(selected==null||selected=="Manual"))
+            if(undated&&(selected==null||selected==origin))
                 timeline.Add(p.Slice(new Use[0]));
         }
         foreach(var row in timeline)row.singleSource=selected!=null;
@@ -274,10 +343,10 @@ partial class Board {
         if(recallIds!=null)ordered=ordered.OrderBy(p=>Array.IndexOf(rankedIds,p.id)).ToArray();
         else if(sort.SelectedIndex==1)ordered=ordered.OrderByDescending(p=>p.visible.Length).ToArray();
         else if(sort.SelectedIndex==2)ordered=ordered.OrderBy(p=>p.title,StringComparer.CurrentCultureIgnoreCase).ToArray();
-        var months=ordered.Where(p=>p.status!="manual").Select(p=>p.month).Distinct().ToArray();
+        var months=ordered.Where(p=>p.visible.Length>0).Select(p=>p.month).Distinct().ToArray();
         bool page=grouped&&ordered.Length>60&&months.Length>monthLimit;
         var show=new HashSet<string>(months.Take(monthLimit));
-        matches=page?ordered.Where(p=>show.Contains(p.month)||p.status=="manual").ToArray():ordered;
+        matches=page?ordered.Where(p=>show.Contains(p.month)||p.visible.Length==0).ToArray():ordered;
         Show("More",page);
         if(page)Btn("More").Content="Show older activity  ·  "+(ordered.Length-matches.Length)+" more";
         Show("Sort",recallIds==null);
@@ -295,7 +364,10 @@ partial class Board {
         Text("ActivityTitle",y+"    ·    "+yearCount.ToString("N0")+(yearCount==1?" event":" events")+" across "+counts.Count+(counts.Count==1?" day":" days"));
         var total=ordered.Select(p=>p.id).Distinct().Count();
         var events=ordered.Sum(p=>p.visible.Length);
-        Text("Count",total.ToString("N0")+(total==1?" item":" items")+"   ·   "+events.ToString("N0")+(events==1?" event":" events"));
+        if(OnWorkflows){
+            int scheduled=ordered.Count(p=>p.workflow!=null&&p.workflow.Scheduled);
+            Text("Count",(total-scheduled).ToString("N0")+" one-time   ·   "+scheduled.ToString("N0")+" scheduled");
+        }else Text("Count",total.ToString("N0")+(total==1?" item":" items")+"   ·   "+events.ToString("N0")+(events==1?" event":" events"));
         var collection=new ListCollectionView(matches);
         if(grouped)collection.GroupDescriptions.Add(new PropertyGroupDescription("month"));
         changingList=true;
@@ -314,7 +386,7 @@ partial class Board {
         if(p==null){detailsKey=null;return;}
         var latest=p.visible.FirstOrDefault();
         var activityLabel=Label(latest==null?p.status:latest.status);
-        if(p.status=="artifact" && Has(p.family))activityLabel=p.family;
+        if((p.status=="artifact"||p.IsWorkflow) && Has(p.family))activityLabel=p.family;
         var identity=p.rowKey+"|"+SelectedSource+"|"+day;
         bool changed=detailsKey!=identity;
         detailsKey=identity;
@@ -333,7 +405,7 @@ partial class Board {
         Btn("Pin").Background=p.pinned?System.Windows.Media.Brushes.Cornsilk:System.Windows.Media.Brushes.Transparent;
         Text("Purpose",p.purpose);
         Show("Purpose",Has(p.purpose));
-        bool reason=latest!=null&&Has(latest.why)&&latest.why!=p.purpose&&p.status!="opened";
+        bool reason=!p.IsWorkflow&&latest!=null&&Has(latest.why)&&latest.why!=p.purpose&&p.status!="opened";
         Show("Why",reason);
         if(reason)Text("Why",(p.status=="tool"?"Operation   ·   ":"Reason   ·   ")+latest.why);
         var source=SelectedSource;
@@ -344,13 +416,13 @@ partial class Board {
         Show("FolderBox",Has(p.location));
         Text("PathLabel",p.family=="Static HTTP server"?"Served folder":p.family=="Python preview"?"Script folder":"Working folder");
         Show("FocusPath",Has(p.location));
-        Show("RecipeHead",Has(p.start));Show("RecipeBox",Has(p.start));
-        Show("ArtifactBox",Has(p.artifact));Text("Artifact",p.artifact);
+        Show("RecipeHead",!p.IsWorkflow&&Has(p.start));Show("RecipeBox",!p.IsWorkflow&&Has(p.start));
+        Show("ArtifactBox",!p.IsWorkflow&&Has(p.artifact));Text("Artifact",p.artifact);
         Text("Recipe",p.status=="opened"?"How to open":p.status=="script"||p.status=="artifact"?"Recorded script":"Start instructions");
         Text("Path",p.location);
         Text("Start",p.start);
         Text("Address",p.url);
-        Show("Endpoint",Has(p.url));Show("Review",Has(p.review));
+        Show("Endpoint",!p.IsWorkflow&&Has(p.url));Show("Review",!p.IsWorkflow&&Has(p.review));
         int port=Port(p);
         var others=view.services.Where(q=>q.id!=p.id && Category(q)==0 && port>0 && Port(q)==port &&
             (p.live==null||q.live==null||(p.live.AliasOf??p.id)!=(q.live.AliasOf??q.id))).Select(q=>q.shortTitle).Distinct().ToArray();
@@ -371,22 +443,30 @@ partial class Board {
         Text("References",String.Join("\n\n",p.visible.Take(30).Select(u=>u.at+" · "+u.source+"\n"+u.@ref))+
             (p.visible.Length>30?"\n\nShowing the latest 30 references. Choose a day to narrow the history.":""));
         Text("Tags",p.customTags);
-        Show("Tags",Has(p.customTags));
+        Show("Tags",!p.IsWorkflow&&Has(p.customTags));
         Text("Review",Has(p.review)?(p.Due?"Review due   ":"Review on   ")+p.review:"");
         Btn("Remind").Content=p.Due?"Mark reviewed":"Review in a week";
-        Show("Remind",p.state!="archived");
+        Show("Remind",!p.IsWorkflow&&p.state!="archived");
         Show("Folder",SafeFolder(p.location)!=null);
-        Show("Link",SafeLink(p.url)!=null);
+        Show("Link",!p.IsWorkflow&&SafeLink(p.url)!=null);
         Show("Copy",Has(p.start));
         Btn("Copy").Content="Copy";
-        Show("Edit",true);Show("CopyAddress",Has(p.url));
+        Show("Edit",!p.IsWorkflow);Show("CopyAddress",Has(p.url));
+        WorkflowDetails(p);
         LiveDetails(p);
         if(changed)Get<ScrollViewer>("Detail").ScrollToTop();
     }
     void RefreshMenus(bool changedCategory) {
         if(updating||view==null)return;
         updating=true;
-        int index=filter.SelectedIndex;
+        int index=Section;
+        Show("WorkflowFilter",OnWorkflows);
+        Show("LiveOnly",!OnWorkflows);
+        Show("Schedules",OnWorkflows);
+        Show("Coverage",!OnWorkflows);
+        Text("AgentCaption",OnWorkflows?"Sources":"Agents");
+        SearchHint();
+        if(changedCategory)workflowFilter.SelectedIndex=0;
         foreach(var item in view.services)item.pinned=pins.Contains(item.id);
         foreach(var item in filter.Items.Cast<SourceChoice>()){
             int i=Array.IndexOf(sections,item.Name);
@@ -394,8 +474,9 @@ partial class Board {
         }
         category=view.services.Where(p=>InSection(p,index)).ToArray();
         Text("ListTitle",sections[index]);
-        var prev=SelectedSource;
+        var prev=OnWorkflows&&changedCategory?null:SelectedSource;
         var labels=category.SelectMany(p=>p.uses.Select(u=>u.source)).Where(Has).ToList();
+        labels.AddRange(category.Where(p=>p.IsWorkflow&&p.uses.Length==0).Select(p=>p.WorkflowSource));
         if(category.Any(p=>p.status=="manual"))labels.Add("Manual");
         var options=new[]{""}.Concat(labels.Distinct().OrderBy(x=>x=="Codex Desktop"?0:x=="Codex CLI"?1:x=="Manual"?3:2)
             .ThenBy(x=>x)).Select(x=>new SourceChoice{Name=x,Icon=Icons.Agent(x),Title=SourceTitle(x,labels)}).ToArray();
@@ -437,9 +518,11 @@ partial class Board {
         scanning=true;
         Btn("Refresh").IsEnabled=false;
         if(scan)Text("Status","Scanning local history…");
+        var source=view;
         try {
-            var data=await Task.Run(()=>Json().Deserialize<View>(Run(scan?"sync --all --json":"status --all --json")));
-            if(!editing){Apply(data,scan);Poll();}
+            string command=scan?(OnWorkflows?"sync --all --workflows --json":"sync --all --json"):"status --all --json";
+            var data=await Task.Run(()=>Json().Deserialize<View>(Run(command)));
+            if(!editing&&view==source){Apply(data,scan);Poll();}
         } catch(Exception e) {Text("Status",e.Message);}
         finally {scanning=false;Btn("Refresh").IsEnabled=true;}
     }
@@ -456,7 +539,7 @@ partial class Board {
         }
         preferred=saved.id;
         updating=true; day="";year.SelectedIndex=0;scope.Text=AllFolders;
-        filter.SelectedIndex=target==null?0:Math.Max(0,Category(target));
+        Section=target==null?0:Math.Max(0,Category(target));
         provider.SelectedIndex=0;query.Clear();monthLimit=10000;updating=false;
         Apply(updated,false);
     }
@@ -468,7 +551,7 @@ partial class Board {
         list=Get<ListBox>("List");query=Get<TextBox>("Query");
         provider=Get<ListBox>("Provider");filter=Get<ListBox>("Filter");
         scope=Get<ComboBox>("Scope");children=Get<CheckBox>("Descendants");
-        WireWorkspace();WireLive();
+        WireWorkspace();WireLive();WireWorkflows();
         scope.Text=AllFolders;
         scope.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler(delegate {
             if(!updating)scope.Dispatcher.BeginInvoke(new Action(delegate{monthLimit=2;Refilter();}),DispatcherPriority.DataBind);
@@ -497,9 +580,9 @@ partial class Board {
         Btn("Refresh").Click+=delegate{Poll();Reload(true);};
         Btn("Sources").Click+=delegate{if(view!=null)ShowSources();};
         Btn("New").Click+=delegate{Editor(null);};
-        Btn("Edit").Click+=delegate{if(Current!=null)Editor(Current);};
+        Btn("Edit").Click+=delegate{if(Current!=null&&!Current.IsWorkflow)Editor(Current);};
         Btn("Remind").Click+=delegate{
-            try{if(Current!=null)Save(new{id=Current.id,review=Current.Due?"":DateTime.Today.AddDays(7).ToString("yyyy-MM-dd")});}catch(Exception e){Error(e);}
+            try{if(Current!=null&&!Current.IsWorkflow)Save(new{id=Current.id,review=Current.Due?"":DateTime.Today.AddDays(7).ToString("yyyy-MM-dd")});}catch(Exception e){Error(e);}
         };
         Btn("Folder").Click+=delegate{
             try {
@@ -522,7 +605,17 @@ partial class Board {
                 Apply(await Task.Run(()=>Json().Deserialize<View>(Run("status --all --json"))),false);
                 var args=Environment.GetCommandLineArgs();
                 string target=args.Contains("--desktop")?"Codex Desktop":args.Contains("--cli")?"Codex CLI":lastSource;
-                if(args.Contains("--running")){liveOnly=true;ResetFilters();}
+                if(args.Contains("--workflows")){
+                    Section=WorkflowSection;
+                    // This optional local selection affects only the open window.
+                    // Include older months so a deep link survives timeline paging.
+                    if(args.Length==3&&args[1]=="--workflows"&&Regex.IsMatch(args[2],@"\A[a-f0-9]{32}\z")){
+                        preferred=args[2];
+                        monthLimit=Int32.MaxValue;
+                        Refilter();
+                    }
+                }
+                else if(args.Contains("--running")){liveOnly=true;ResetFilters();}
                 else if(Has(target)){
                     var option=provider.Items.Cast<SourceChoice>().FirstOrDefault(s=>s.Name==target);
                     if(option!=null)provider.SelectedItem=option;
@@ -534,7 +627,19 @@ partial class Board {
         w.Closed+=delegate{timer.Stop();};
         new Application().Run(w);
     }
+    static string DailyCommand(string[] args){
+        if(args.Length!=3||args[0]!="--workflow-run"||
+           !Regex.IsMatch(args[1],@"\A[a-f0-9]{32}\z")||!Regex.IsMatch(args[2],@"\A[a-f0-9]{64}\z"))
+            throw new ArgumentException("Invalid scheduled workflow.");
+        return "workflow-daily "+args[1]+" "+args[2];
+    }
     [STAThread] public static void Main(){
+        var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if(args.Any(a=>a.StartsWith("--workflow-run",StringComparison.OrdinalIgnoreCase))){
+            // Task Scheduler expects the worker's exit status. Never display UI here.
+            try{Run(DailyCommand(args));}catch(Exception){Environment.ExitCode=1;}
+            return;
+        }
         try{new Board().Start();}catch(Exception e){MessageBox.Show(e.ToString(),"Service Board");}
     }
 }

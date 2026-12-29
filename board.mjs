@@ -11,6 +11,11 @@ import { projectPath } from './lib/search.mjs';
 import { activity } from './lib/activity.mjs';
 import { snapshot, saveService, labels } from './lib/history.mjs';
 import { recallLocal } from './lib/funes.mjs';
+import { workflows } from './lib/workflows.mjs';
+import { storeSchedules } from './lib/workflow-store.mjs';
+import { discoverSchedules } from './lib/schedules.mjs';
+import { controlRunner, syncTimers, work, recoverRunners } from './lib/workflow-runner.mjs';
+import { historyFiles } from './lib/workflow-recovery.mjs';
 import { coverage } from './lib/coverage.mjs';
 
 const inventory=process.argv[2]==='inventory';
@@ -22,7 +27,9 @@ const wslPath=/^\\\\(?:wsl\.localhost|wsl\$)\\Ubuntu\\home\\[\w-]+\\(?:\.codex\\
 const home=homedir();
 const help=[
   'Service Board    Find local services and runs',
-  '  board open [--desktop|--cli|--running]        Open the Windows app, optionally filtered by client',
+  '  board open [--desktop|--cli|--running|--workflows]    Open the Windows app in a specific view',
+  '  board find --workflows [WORDS]     Discover agent workflows and scheduled scripts',
+  '  board find --scheduled             Show scheduler definitions and available run history',
   '  board add codex|claude|agy          Connect local agent tool records',
   '  board add AGENT --root PATH --label LABEL     Connect another local account or WSL root',
   '  board status                        List connected sources and their IDs',
@@ -130,6 +137,19 @@ async function recordHook(db) {
   });
 }
 async function run(db,history) {
+  if(!inventory&&['workflow','workflow-worker','workflow-daily'].includes(verb)){
+    if(verb==='workflow-worker'){
+      const result=await work(history.db,args[0]);
+      if(!result.ok)process.exitCode=1;
+      return;
+    }
+    const request=verb==='workflow-daily'?{action:'daily',id:args[0],fingerprint:args[1]}:await stdin();
+    if(verb==='workflow'&&!['configure','run','schedule','unlink'].includes(request?.action))throw Error('Choose a workflow action.');
+    const result=await controlRunner(history.db,request,{app,stateDir,
+      lookup:id=>workflows(history.db,history.getRuns()).cards.find(card=>card.id===id)});
+    if(!result.ok)process.exitCode=1;
+    return console.log(JSON.stringify(result));
+  }
   if(!inventory && verb==='coverage'){
     const report=await coverage(db,history);
     if(args.includes('--json'))return console.log(JSON.stringify(report));
@@ -142,10 +162,11 @@ async function run(db,history) {
   if(!inventory && verb==='recall'){
     const terms=args.filter(arg=>arg!=='--json');
     const query=terms.length?terms.join(' '):(await stdin()).query;
-    const result=recallLocal(stateDir,history.getRuns(),query);
+    const runs=history.getRuns();
+    const result=recallLocal(stateDir,runs,query,workflows(history.db,runs).cards);
     if(!terms.length||args.includes('--json'))return console.log(JSON.stringify(result));
     if(result.error)throw Error(result.error);
-    const cards=new Map(snapshot(db,history).services.map(c=>[c.id,c]));
+    const cards=new Map(snapshot(db,history,'','',true).services.map(c=>[c.id,c]));
     for (const id of result.ids) {
       const card=cards.get(id);
       if(card&&card.state!=='archived')console.log([card.name,card.location,card.last].join('  ·  '));
@@ -205,12 +226,14 @@ async function run(db,history) {
   if(year&&!/^\d{4}$/.test(year))throw Error('Use a four-digit year.');
   const path=verb==='find'?opt('path'):'';
   const target=path?projectPath(path)||projectPath(resolve(path)):'';
-  const views={'--attempts':['attempt'],'--tools':['tool'],'--http':['contact'],'--scripts':['artifact','script']};
+  const views={'--attempts':['attempt'],'--tools':['tool'],'--http':['contact'],'--scripts':['artifact','script'],
+    '--workflows':['workflow'],'--scheduled':['workflow']};
   const mode=Object.keys(views).find(k=>args.includes(k));
   const agent=opt('agent').trim().toLowerCase();
   const client=['desktop','cli'].includes(agent)?'codex '+agent:agent;
   const query=verb==='find'?args.filter((arg,i)=>!['--json','--year','--agent','--all',...Object.keys(views),'--path','--exact'].includes(arg)&&!['--year','--path','--agent'].includes(args[i-1])).join(' '):'';
-  const view=snapshot(db,history,query,client);
+  const view=snapshot(db,history,query,client,args.includes('--all')||mode==='--workflows'||mode==='--scheduled');
+  if(mode==='--scheduled')view.services=view.services.filter(p=>p.workflow?.kind==='scheduled'||p.workflow?.runner?.schedule);
   if(!args.includes('--all')){
     const statuses=views[mode]||['ready','process','dispatched','manual','available'];
     view.services=view.services.filter(p=>statuses.includes(p.status)&&p.state!=='archived');
@@ -218,6 +241,7 @@ async function run(db,history) {
   if(year||target||client){
       for (const service of view.services){
         service.uses=service.uses.filter(u=>{
+          if(client&&u.source.toLowerCase()!==client)return false;
           const here=projectPath(u.location);
           return (!year||u.at.startsWith(year+'-'))&&(!target||target===here||(!args.includes('--exact')&&here.startsWith(target+'/')));
         });
@@ -236,7 +260,10 @@ async function run(db,history) {
   }
   if(args.includes('--json'))return console.log(JSON.stringify(view));
   if(verb==='find'){
-    for (const p of view.services)console.log([p.name+'  ·  '+labels[p.status]+'  ·  '+(p.last||'Undated'),p.purpose,p.why,p.start,p.artifact,p.location,p.url].filter(Boolean).join('\n    '));
+    for (const p of view.services)console.log([p.name+'  ·  '+labels[p.status]+'  ·  '+(p.last||'Undated'),p.purpose,p.why,p.start,p.artifact,p.location,p.url,
+      p.workflow?.schedule,p.workflow?.state,p.workflow?.outcome,p.workflow?.next&&'Next '+p.workflow.next,
+      p.workflow?.runner?.script,p.workflow?.runner?.message,p.workflow?.runner?.problem,
+      ...(p.workflow?.scripts||[]),...(p.workflow?.outputs||[])].filter(Boolean).join('\n    '));
   }else{
     const active=view.services;
     console.log(active.length+(mode||args.includes('--all')?' entries, ':' local services, ')+active.reduce((count,p)=>count+p.count,0)+' events, '+view.sources.length+' agent sources');
@@ -245,11 +272,14 @@ async function run(db,history) {
 }
 async function checkActivity(db,history,id){
   const rows=db.read().sources.filter(row=>['codex','claude','agy'].includes(row.kind)&&(!id||id===row.id));
+  const scheduleScan=(args.includes('--workflows')||args.includes('--scheduled')||
+    (verb==='sync'&&args.includes('--all')&&rows.length))?discoverSchedules():null;
+  const revisit=historyFiles(workflows(history.db,history.getRuns()).cards);
   await Promise.all(rows.map(async row=>{
     let status,coverage='';
     try {
       checkWSL(row.root);
-      ({status,coverage}=await history.scan(row));
+      ({status,coverage}=await history.scan(row,undefined,revisit));
     }catch(error) {
       status=error.code==='ENOENT'?'Waiting for folder':error.message==='Ubuntu is stopped'?'Ubuntu stopped':
         ['EACCES','EPERM'].includes(error.code)?'Access denied':'Unavailable ('+(error.code||'check folder')+')';
@@ -259,11 +289,16 @@ async function checkActivity(db,history,id){
       if(current){current.activityStatus=status;current.coverage=coverage;current.activityChecked=new Date().toISOString();}
     });
   }));
+  if(scheduleScan){
+    storeSchedules(history.db,await scheduleScan);
+    await syncTimers(history.db,join(app,'Service Board.exe'));
+  }
+  if(scheduleScan||verb==='sync')await recoverRunners(history.db,workflows(history.db,history.getRuns()).cards);
 }
 try {
   if (['help','--help','-h'].includes(verb)) console.log(help);
   else if (verb==='open') {
-    const child=spawn(join(app,'Service Board.exe'),args.filter(a=>a==='--desktop'||a==='--cli'||a==='--running'),{cwd:app,detached:true,stdio:'ignore'});
+    const child=spawn(join(app,'Service Board.exe'),args.filter(a=>['--desktop','--cli','--running','--workflows'].includes(a)),{cwd:app,detached:true,stdio:'ignore'});
     child.on('error',()=>{console.error('Build the Windows app with build.cmd first.');process.exitCode=1;});
     child.unref();
   } else {

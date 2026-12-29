@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.IO;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -9,6 +12,350 @@ using System.Windows.Controls;
 using System.Windows.Media;
 
 partial class Board {
+    Window BuildLibraryGuide(){
+        var dialog=new DialogSurface(w,"Library guide",
+            "One job can appear in several places. Look for an exported file in Scripts & files, or open Workflows to see how the agent made it.",680,748);
+        foreach(var i in navigation){
+            if(i==0)dialog.Section("Find your work");
+            if(i==2)dialog.Section("Inspect agent activity");
+            if(i==5)dialog.Section("Organize your library");
+            var row=new DockPanel{Margin=new Thickness(0,9,0,0)};
+            row.Children.Add(new System.Windows.Shapes.Path{
+                Data=Geometry.Parse(symbols[i]),Stroke=(Brush)w.FindResource("muted"),StrokeThickness=1.5,
+                Width=20,Height=20,Margin=new Thickness(0,0,8,0),VerticalAlignment=VerticalAlignment.Top});
+            row.Children.Add(new TextBlock{Text=sections[i],Width=133,FontSize=13,FontWeight=FontWeights.SemiBold,LineHeight=20});
+            row.Children.Add(new TextBlock{Text=sectionHelp[i],FontSize=13,Style=(Style)w.FindResource("body")});
+            dialog.Body.Children.Add(row);
+            if(i==WorkflowSection)dialog.Body.Children.Add(new TextBlock{
+                Text="One-time jobs have no known schedule, even if they ran often. Scheduled jobs have a timer. Ready to run shows jobs you can review and start here.",
+                Style=(Style)w.FindResource("body"),Margin=new Thickness(0,7,0,0),FontSize=13,Background=ColorBrush("#EDF7F3"),
+                Padding=new Thickness(9,6,9,6)});
+        }
+        dialog.Action("Done",true).IsCancel=true;
+        return dialog.Dialog;
+    }
+
+    Window BuildSchedulesDialog() {
+        var dialog=new DialogSurface(w,"Schedule sources","The latest local scan. Service Board can change only the daily tasks you create here.",540,465);
+        var checks=view.scheduleChecks??new ScheduleCheck[0];
+        if(checks.Length==0)dialog.Section("Choose Scan to check local schedules.");
+        foreach(var c in checks) {
+            dialog.Section(c.name+"   ·   "+c.count+(c.count==1?" schedule":" schedules"));
+            dialog.Body.Children.Add(new TextBlock{Text=c.status,Style=(Style)w.FindResource("body"),Margin=new Thickness(0,4,0,0)});
+        }
+        dialog.Action("Done",true).IsCancel=true;
+        return dialog.Dialog;
+    }
+
+    // History is untrusted. Reveal scripts in Explorer only, never pass them
+    // to the shell. Restrict direct viewing to local documents and pictures.
+    static string WorkflowPath(string raw) {
+        var file=SafeFolder(raw);
+        if(file==null||file.Length>1024||file.Any(char.IsControl)||file.IndexOfAny(new[]{'<','>','|','*','?'})>=0)return null;
+        if(file.Split('\\','/').Any(p=>p.EndsWith(".")||p.EndsWith(" ")||
+            Regex.IsMatch(p,@"^(?:aux|con|prn|nul|com\d|lpt\d)(?:\.|$)",RegexOptions.IgnoreCase)))return null;
+        try {return Path.GetFullPath(file);}catch(Exception){return null;}
+    }
+    static string OutputAction(string file) {
+        if(file==null||file.StartsWith(@"\\"))return null;
+        switch(Path.GetExtension(file).ToLowerInvariant()){
+            case ".json":case ".xml":case ".rss":case ".atom":case ".txt":case ".md":case ".csv":case ".tsv":return "View text";
+            case ".html":case ".htm":case ".png":case ".jpg":case ".jpeg":case ".webp":case ".pdf":return "Open";
+            default:return null;
+        }
+    }
+    void ViewWorkflowFile(string path,bool reveal) {
+        try {
+            var file=WorkflowPath(path);
+            if(file==null||(!reveal&&OutputAction(file)==null))throw new InvalidOperationException("This file can only be located by copying its path.");
+            if(!file.StartsWith(@"\\")&&new DriveInfo(file).DriveType!=DriveType.Fixed)
+                throw new InvalidOperationException("Only local files can be opened here. Copy the file path instead.");
+            if(!File.Exists(file))throw new FileNotFoundException("The file is no longer available at the recorded path.",file);
+            if(reveal){
+                Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
+                    "/select,\""+file+"\""){UseShellExecute=false});
+                return;
+            }
+            for(string p=file;p!=null;p=Path.GetDirectoryName(p))
+                if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)
+                    throw new InvalidOperationException("This path contains a link. Use Show in folder to inspect the file.");
+            if(OutputAction(file)=="View text"){
+                Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+file+"\""){UseShellExecute=false});
+                return;
+            }
+            if(Regex.IsMatch(file,@"\.html?$",RegexOptions.IgnoreCase)&&
+               MessageBox.Show(w,"This local web page can run browser scripts and load online content. Only open it if you trust it.\n\n"+file,
+                   "Open local page?",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            Process.Start(new ProcessStartInfo(file){UseShellExecute=true,Verb="open"});
+        }catch(Exception e){Error(e);}
+    }
+    void WorkflowFileList(StackPanel panel,string title,string[] paths,bool scripts){
+        if(paths==null||paths.Length==0)return;
+        panel.Children.Add(new TextBlock{Text=title+"   ·   "+paths.Length,Style=(Style)w.FindResource("label"),Margin=new Thickness(0,14,0,4)});
+        int index=0;
+        foreach(string value in paths.Where(Has)){
+            string raw=value, path=WorkflowPath(raw), name=raw.Split('\\','/').Last();
+            var row=new DockPanel{Margin=new Thickness(0,2,0,2),ToolTip=raw};
+            var copy=new Button{Style=(Style)w.FindResource("quiet"),Tag=Btn("CopyAddress").Tag,ToolTip="Copy path"};
+            AutomationProperties.SetName(copy,"Copy path for "+name);
+            copy.Click+=delegate{CopyText(raw,"File path copied");};
+            DockPanel.SetDock(copy,Dock.Right);row.Children.Add(copy);
+            if(path!=null){
+                var reveal=new Button{Style=(Style)w.FindResource("quiet"),Tag=Btn("Folder").Tag,ToolTip="Show in folder"};
+                AutomationProperties.SetName(reveal,"Show "+name+" in folder");
+                reveal.Click+=delegate{ViewWorkflowFile(path,true);};
+                DockPanel.SetDock(reveal,Dock.Right);row.Children.Add(reveal);
+            }
+            string action=scripts?null:OutputAction(path);
+            if(action!=null){
+                var open=new Button{Style=(Style)w.FindResource("quiet"),Content=action,ToolTip=action+"   "+raw};
+                AutomationProperties.SetName(open,action+"   "+name);
+                open.Click+=delegate{ViewWorkflowFile(path,false);};
+                DockPanel.SetDock(open,Dock.Right);row.Children.Add(open);
+            }
+            if(scripts){
+                var number=new TextBlock{Text=(++index).ToString("00"),Style=(Style)w.FindResource("label"),Margin=new Thickness(0,0,9,0)};
+                row.Children.Add(number);
+            }
+            row.Children.Add(new TextBlock{Text=name,FontSize=13,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
+            panel.Children.Add(row);
+        }
+    }
+    void WireWorkflows() {
+        Btn("WorkflowSetup").Click+=delegate{WorkflowAction("configure");};
+        Btn("WorkflowRun").Click+=delegate{WorkflowAction("run");};
+        Btn("WorkflowSchedule").Click+=delegate{WorkflowAction("schedule");};
+        var watch=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+        watch.Tick+=delegate{
+            if(view!=null&&view.services.Any(p=>p.workflow!=null&&p.workflow.runner!=null&&p.workflow.CurrentState=="running"))
+                Reload(false);
+        };
+        w.Loaded+=delegate{watch.Start();};
+        w.Closed+=delegate{watch.Stop();};
+    }
+
+    void WorkflowDetails(Project p){
+        var wf=p.workflow;
+        var files=Get<StackPanel>("WorkflowFiles");
+        files.Children.Clear();
+        Show("WorkflowPanel",p.IsWorkflow&&wf!=null);
+        bool editable=p.IsWorkflow&&wf!=null&&wf.kind=="once";
+        Show("WorkflowActions",editable);
+        if(!p.IsWorkflow||wf==null)return;
+        bool scheduled=wf.kind=="scheduled";
+        bool warning=wf.NeedsAttention;
+        var lines=new List<string>();
+        var runner=editable?wf.runner:null;
+        bool available=wf.ReadyToRun;
+        Show("WorkflowRun",runner!=null);
+        Show("WorkflowSchedule",runner!=null);
+        Btn("WorkflowSetup").Content=runner==null?"Set up run":"Run settings";
+        Btn("WorkflowSetup").Style=(Style)w.FindResource(runner==null?"primary":"ghost");
+        Btn("WorkflowSetup").IsEnabled=wf.CurrentState!="running";
+        Btn("WorkflowRun").Content=wf.CurrentState=="running"?"Running…":"Run now";
+        Btn("WorkflowRun").IsEnabled=available;
+        Btn("WorkflowSchedule").IsEnabled=available||runner!=null&&runner.HasTimer&&wf.CurrentState!="running";
+        Btn("WorkflowSchedule").Content=runner!=null&&runner.HasTimer?"Edit schedule":"Schedule daily";
+        if(runner!=null){
+            var cadence=runner.HasTimer?(runner.timerEnabled?"Daily at ":"Schedule off · ")+runner.schedule:"On demand";
+            Text("WorkflowState",cadence+"   ·   "+wf.StateLabel);
+            if(runner.recovered){
+                if(runner.IncompleteReview)lines.Add("The recovered steps are incomplete. Scan again or choose your own script.");
+                else lines.Add(RecoveryDescription(runner));
+            }
+            if(Has(runner.problem))lines.Add(runner.problem);
+            if(Has(runner.last))lines.Add((wf.CurrentState=="running"?"Started    ":"Last run    ")+runner.last);
+            if(runner.timerEnabled&&Has(runner.next))lines.Add("Next run    "+runner.next);
+            if(Has(runner.message))lines.Add(runner.message);
+            if(lines.Count==0)lines.Add("Ready to run "+(runner.script??"").Split('\\','/').Last()+" with no arguments.");
+        }else{
+            if(editable&&Has(wf.recoveryIssue))lines.Add(wf.recoveryIssue);
+            if(Has(wf.schedule))lines.Add(wf.schedule);
+            if(Has(wf.outcome)&&wf.outcome!=wf.StateLabel)lines.Add(wf.outcome);
+            if(Has(wf.lastSuccess))lines.Add((scheduled?"Last success    ":"Last successful step    ")+wf.lastSuccess);
+            if(Has(wf.next))lines.Add("Next run    "+wf.next);
+            Text("WorkflowState",(scheduled?"Scheduled":"One-time")+(wf.state=="scheduled"?"":"   ·   "+wf.StateLabel));
+        }
+        Get<Border>("WorkflowSummary").Background=ColorBrush(warning?"#FFF5E7":"#F1F6F7");
+        Get<TextBlock>("WorkflowState").Foreground=ColorBrush(warning?"#8F521F":"#12654F");
+        Text("WorkflowTimes",String.Join("\n",lines));
+        Show("WorkflowTimes",lines.Count>0);
+        WorkflowFileList(files,"Linked files",wf.outputs,false);
+        WorkflowFileList(files,"Recorded scripts",wf.scripts,true);
+        Text("Tag",p.visible.Length>0?"Recorded activity":"No run date recorded");
+    }
+
+    static bool WorkflowTime(string value){
+        return Regex.IsMatch(value??"", @"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z");
+    }
+
+    // The suggestion is for the file picker only. Never preselect a remote
+    // path, follow a junction, or turn a recorded command into an action.
+    static string ScriptSuggestion(WorkflowInfo wf){
+        var scripts=wf.scripts??new string[0];
+        string file=WorkflowPath(wf.runner!=null?wf.runner.script:scripts.Length==1?scripts[0]:null);
+        if(file==null||!Regex.IsMatch(file,@"\A[A-Za-z]:\\.+\.(?:py|[cm]?js)\z",RegexOptions.IgnoreCase))return null;
+        try {
+            if(new DriveInfo(file).DriveType!=DriveType.Fixed)return null;
+            string path=Path.GetPathRoot(file);
+            foreach(var part in file.Substring(path.Length).Split('\\')){
+                path=Path.Combine(path,part);
+                if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return null;
+            }
+            return File.Exists(path)?path:null;
+        }catch(Exception){return null;}
+    }
+    string ChooseWorkflowScript(WorkflowInfo wf){
+        var picker=new Microsoft.Win32.OpenFileDialog{
+            Title="Choose one trusted script that runs without arguments",
+            Filter="Python or JavaScript (*.py, *.js, *.mjs, *.cjs)|*.py;*.js;*.mjs;*.cjs",
+            Multiselect=false,CheckFileExists=true,CheckPathExists=true,AddExtension=false,DereferenceLinks=false
+        };
+        var suggested=ScriptSuggestion(wf);
+        if(suggested!=null){
+            picker.InitialDirectory=Path.GetDirectoryName(suggested);
+            picker.FileName=Path.GetFileName(suggested);
+        }
+        return picker.ShowDialog(w)==true?picker.FileName:null;
+    }
+
+    static string RecoveryDescription(WorkflowRunner r){
+        int n=(r.commands??new string[0]).Length;
+        return n+(n==1?" recovered step":" recovered steps")+"   ·   "+(Has(r.provenance)?r.provenance:"Agent history");
+    }
+
+    Window BuildWorkflowDialog(Project p,string mode,Action<string,string> submit){
+        var r=p.workflow.runner;
+        bool setup=mode=="configure",daily=mode=="schedule",timed=r!=null&&r.HasTimer;
+        bool recovered=r!=null&&r.recovered;
+        string title=setup?(r==null?"Set up run":"Run settings"):daily?(timed?"Edit daily schedule":"Schedule daily"):"Run workflow";
+        string hint=setup?(recovered?"You can run these steps directly or replace them with a trusted Python or JavaScript file.":
+            "Choose a trusted local Python or JavaScript file. You can review it before running."):
+            daily?"Windows runs this workflow daily while you’re signed in, even with Service Board closed. A missed run may start later.":
+            recovered?"Review the recovered steps in order, including their original arguments. This runs the current files once with your permissions.":
+            "Check the script and working folder. The script runs once with your Windows account’s permissions.";
+        var dialog=new DialogSurface(w,title,hint,recovered?700:590,recovered?685:daily?630:535);
+        var body=dialog.Body;
+        dialog.Section(p.name);
+        Action<string> note=text=>body.Children.Add(new TextBlock{Text=text,Style=(Style)w.FindResource("body"),Margin=new Thickness(0,5,0,0)});
+        Action<string,string> finish=(action,value)=>{submit(action,value);dialog.Dialog.Close();};
+        TextBox time=null;
+        if(daily){
+            time=dialog.Input("Daily at · local time (HH:mm)",timed?r.schedule:"09:00",5,false,true);
+            time.Name="DailyTime";time.Width=112;time.HorizontalAlignment=HorizontalAlignment.Left;
+            if(timed){
+                var remove=new Button{Name="RemoveSchedule",Content="Remove schedule",Style=(Style)w.FindResource("ghost"),
+                    Foreground=ColorBrush("#A53430"),Margin=new Thickness(0,6,0,0),HorizontalAlignment=HorizontalAlignment.Left};
+                remove.Click+=delegate{
+                    if(MessageBox.Show(dialog.Dialog,"Remove this daily task from Windows? You can still run the script manually.",
+                        "Remove schedule?",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                        finish("schedule","");
+                };
+                body.Children.Add(remove);
+            }
+        }
+        if(recovered){
+            note(RecoveryDescription(r));
+            if(!setup)body.Children.Add(new TextBlock{
+                Text="History may omit steps and the code may have changed. Running these steps again can overwrite files, send duplicate requests or incur API charges.",
+                Style=(Style)w.FindResource("body"),Foreground=ColorBrush("#86450F"),Background=ColorBrush("#FFF5E7"),
+                Padding=new Thickness(10,8,10,8),Margin=new Thickness(0,10,0,0)});
+            if(Has(r.directory)){
+                dialog.Section("Working folder");
+                body.Children.Add(dialog.Selectable(r.directory,"Working folder"));
+            }
+            int number=0;
+            foreach(var command in r.commands??new string[0]){
+                string heading="Step "+(++number);
+                dialog.Section(heading);
+                var line=dialog.Selectable(command,heading+" command");
+                line.Name="RecoveredStep"+number;
+                line.Foreground=(Brush)w.FindResource("ink");
+                line.Background=ColorBrush("#F3F6F8");
+                line.Padding=new Thickness(9,7,9,7);
+                body.Children.Add(line);
+            }
+            if(r.IncompleteReview)note("Cannot verify all steps. Scan again or choose your own script.");
+            if(Has(r.problem))note(r.problem);
+        }else if(r!=null){
+            dialog.Section("Script");
+            body.Children.Add(dialog.Selectable(r.script,"Script path"));
+            dialog.Section("Working folder");
+            body.Children.Add(dialog.Selectable(r.directory,"Working folder"));
+            dialog.Section("Interpreter");
+            body.Children.Add(dialog.Selectable(r.interpreter,"Interpreter path"));
+            if(Has(r.problem))note(r.problem);
+        }else if(Has(p.workflow.recoveryIssue))note(p.workflow.recoveryIssue);
+        if(setup){
+            note(timed?"Remove the daily schedule before changing these settings.":
+                "A custom script must run all the steps without arguments from its own folder. Choosing a file only saves it.");
+            if(r!=null&&!timed&&!recovered){
+                var unlink=new Button{Name="UnlinkWorkflow",Content="Unlink script",Style=(Style)w.FindResource("ghost"),
+                    Margin=new Thickness(0,10,0,0),HorizontalAlignment=HorizontalAlignment.Left,Foreground=ColorBrush("#A53430")};
+                unlink.Click+=delegate{
+                    if(MessageBox.Show(dialog.Dialog,"Unlink this script? Your files and history stay here. Recovered steps will be offered again when available.",
+                        "Unlink script?",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                        finish("unlink","");
+                };
+                body.Children.Add(unlink);
+            }
+        }else if(!recovered){
+            note(((r.script??"").EndsWith(".py",StringComparison.OrdinalIgnoreCase)?"Python runs this script in isolated mode":"Node.js runs this script")+
+                " without arguments. Only proceed if you trust the script and its dependencies. They can change files and access the network with your permissions.");
+        }
+        dialog.Action("Cancel").IsCancel=true;
+        if(setup&&timed){
+            dialog.Action("Edit schedule",true).Click+=delegate{finish("editSchedule","");};
+        }else{
+            var accept=dialog.Action(setup?"Choose script…":daily?(timed&&r.timerEnabled?"Save schedule":"Enable daily run"):"Run now",true);
+            accept.Name="AcceptWorkflow";
+            accept.IsEnabled=setup||p.workflow.ReadyToRun;
+            accept.Click+=delegate{
+                if(daily&&!WorkflowTime(time.Text)){
+                    dialog.Feedback("Use 00:00 to 23:59.",time);
+                    return;
+                }
+                finish(mode,daily?time.Text:"");
+            };
+        }
+        return dialog.Dialog;
+    }
+
+    sealed class WorkflowReply { public bool ok {get;set;} public string message {get;set;} }
+    async void WorkflowAction(string mode){
+        var p=Current;
+        if(editing||operating||p==null||!p.IsWorkflow||p.workflow==null||p.workflow.kind!="once")return;
+        var r=p.workflow.runner;
+        if(p.workflow.CurrentState=="running"||(mode!="configure"&&r==null))return;
+        editing=true;
+        try{
+            string action=null,value=null;
+            Action<string,string> choose=(a,v)=>{action=a;value=v;};
+            BuildWorkflowDialog(p,mode,choose).ShowDialog();
+            if(action=="editSchedule"){action=null;BuildWorkflowDialog(p,"schedule",choose).ShowDialog();}
+            if(action==null)return;
+            if(action=="configure"){
+                value=ChooseWorkflowScript(p.workflow);
+                if(!Has(value))return;
+            }
+            var input=new {id=p.id,action=action,script=action=="configure"?value:null,
+                time=action=="schedule"?value:null,fingerprint=r==null?null:r.fingerprint};
+            operating=true;w.IsEnabled=false;
+            Text("Status",action=="run"?"Starting workflow…":"Saving workflow settings…");
+            var result=await Task.Run(()=>Json().Deserialize<WorkflowReply>(Run("workflow",input)));
+            if(!result.ok)throw new InvalidOperationException(result.message);
+            var updated=await Task.Run(()=>Json().Deserialize<View>(Run("status --all --json")));
+            var row=updated.services.FirstOrDefault(q=>q.id==p.id);
+            if(OnWorkflows&&row!=null&&!WorkflowMatch(row)){
+                updating=true;workflowFilter.SelectedIndex=0;updating=false;
+            }
+            preferred=p.id;
+            Apply(updated,false);
+            Text("Status",result.message);
+        }catch(Exception e){w.IsEnabled=true;Text("Status",e.Message);Error(e);}
+        finally{w.IsEnabled=true;operating=false;editing=false;}
+    }
+
     // Both dialogs keep the actions and any validation feedback in view at
     // small window heights. Only the form or list of sources scrolls.
     sealed class DialogSurface {
@@ -101,7 +448,7 @@ partial class Board {
             box.TextChanged+=delegate{if(invalid==box)Feedback("");};
             return box;
         }
-        TextBox Selectable(string text,string label) {
+        public TextBox Selectable(string text,string label) {
             var box=new TextBox{Text=text??"",IsReadOnly=true,FontFamily=Mono,FontSize=12.5,
                 TextWrapping=TextWrapping.Wrap,BorderThickness=new Thickness(0),Foreground=Muted,
                 Background=Brushes.Transparent,Padding=new Thickness(0),Margin=new Thickness(0,5,0,0)};

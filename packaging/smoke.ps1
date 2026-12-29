@@ -22,6 +22,7 @@ function Assert-EmptyBoard([string]$Json) {
   }
 }
 Assert-EmptyBoard ($type.GetMethod('Run',$flags).Invoke($null,@('status --all --json',$null)))
+Assert-EmptyBoard ($type.GetMethod('Run',$flags).Invoke($null,@('status --workflows --json',$null)))
 $result=& (Join-Path $App 'board.cmd') status --all --json
 if($LASTEXITCODE){throw 'Installed command failed.'}
 Assert-EmptyBoard ($result -join [Environment]::NewLine)

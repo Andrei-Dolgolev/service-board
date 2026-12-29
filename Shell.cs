@@ -18,6 +18,7 @@ static class Icons {
     public const string star="M10 2L12.5 7L18 8L14 12L15 17.5L10 15L5 17.5L6 12L2 8L7.5 7Z";
     public const string grid="M2 3H8V9H2Z M12 3H18V9H12Z M2 13H8V18H2Z M12 13H18V18H12Z";
     public const string code="M6 5L2 10L6 15M14 5L18 10L14 15M12 3L8 17";
+    public const string workflow="M2 3H8V8H2Z M12 12H18V17H12Z M5 8V13Q5 15 7 15H12 M10 13L12 15L10 17";
     public const string http="M2 6H17L13 2M18 14H3L7 18";
     public const string tool="M3 3H8V8H3Z M12 12H17V17H12Z M8 5.5H13Q15 5.5 15 7.5V12 M5.5 8V13Q5.5 15 7.5 15H12";
     public const string attempt="M3.3 7A7.2 7.2 0 1 1 3.3 13 M3 2.8V7.5H7.7 M10 6.5V10.3 M10 13V13.3";
@@ -70,6 +71,7 @@ public partial class Project {
     public string rowHint {get{return liveHint+name+"\n"+subtitle+"\n"+pathLabel;}}
     public string rowLine {
         get {
+            if(workflow!=null)return (workflow.Scheduled?"Scheduled":"One-time")+"   ·   "+agentText;
             var tail=pathLabel.TrimEnd('\\','/').Split('\\','/').Last();
             if(singleSource&&tail.Length>0)return tail;
             string client=agentText=="Codex"?"Unknown client":agentText;
@@ -77,7 +79,7 @@ public partial class Project {
             return client+"   ·   "+tail;
         }
     }
-    public string frequency {get{return visible.Length==0?"":visible.Length+(visible.Length==1?" event":" events");}}
+    public string frequency {get{return workflow!=null?workflow.StateLabel:visible.Length==0?"":visible.Length+(visible.Length==1?" event":" events");}}
     public string dateLabel {get;set;}
     public string glyph {get;set;}
     public string tone {get;set;}
@@ -86,7 +88,14 @@ public partial class Project {
     void Decorate(DateTime date,bool dated) {
         dateLabel=dated?date.ToString(date.Year==DateTime.Today.Year?"d MMM":"d MMM yyyy",CultureInfo.InvariantCulture):"";
         var text=(name+" "+family).ToLowerInvariant();
-        if(status=="script")SetIcon(Icons.code,"#336EA9","#E4F0FC");
+        if(workflow!=null) {
+            var shape=workflow.Scheduled?Icons.clock:Icons.workflow;
+            if(workflow.NeedsAttention)SetIcon(shape,"#A05619","#FFF1DB");
+            else if(workflow.CurrentState=="running")SetIcon(shape,"#14785A","#D5F2E6");
+            else if(workflow.Scheduled)SetIcon(shape,"#3667B0","#DFEAFF");
+            else SetIcon(shape,"#694FAD","#F0EBFC");
+        }
+        else if(status=="script")SetIcon(Icons.code,"#336EA9","#E4F0FC");
         else if(status=="artifact")SetIcon(Icons.file,"#8152A5","#F2EBFA");
         else if(status=="contact")SetIcon(Icons.http,"#366DB5","#E8F0FB");
         else if(status=="tool")SetIcon(Icons.tool,"#6E59AC","#F0EBFC");
@@ -113,8 +122,39 @@ partial class Board {
     string lastSource,detailsKey;
     bool compact,hideCalendar,remember,changingList,shortWindow,calendarOverride;
     ComboBox sort;
-    static readonly string[] sections={"Local services","Scripts & files","HTTP responses","MCP tools","Launch attempts","Review due","Archive","Pinned"};
-    static readonly string[] symbols={Icons.grid,Icons.code,Icons.http,Icons.tool,Icons.attempt,Icons.clock,Icons.archive,Icons.star};
+    const int WorkflowSection=8;
+    static readonly string[] sections={"Local services","Scripts & files","HTTP responses","MCP tools","Launch attempts","Review due","Archive","Pinned","Workflows"};
+    static readonly string[] sectionHelp={
+        "Apps, dashboards and servers that agents launched or you added. Check here to see what’s running.",
+        "Individual script calls and files an agent opened or produced. Use this to find a specific file.",
+        "Local addresses that answered a request. The agent may have contacted an existing server.",
+        "Calls to connected tools, such as a search or file lookup, grouped by tool server.",
+        "Commands that tried to start a service without enough evidence to confirm it started.",
+        "Items with a review date of today or earlier. A reminder never starts a job.",
+        "Items you put away. Their recorded activity stays on this computer.",
+        "Items you starred for quick access. They also stay in their original category.",
+        "Related steps and files grouped into a job, such as refreshing a feed. Scheduled jobs also appear here."
+    };
+    static readonly string[] symbols={Icons.grid,Icons.code,Icons.http,Icons.tool,Icons.attempt,Icons.clock,Icons.archive,Icons.star,Icons.workflow};
+    static readonly int[] navigation={0,1,WorkflowSection,2,3,4,5,6,7};
+    int Section {
+        get{return filter.SelectedIndex<0?0:navigation[filter.SelectedIndex];}
+        set{filter.SelectedIndex=Array.IndexOf(navigation,value);}
+    }
+    bool OnWorkflows {get{return Section==WorkflowSection;}}
+    bool WorkflowMatch(Project p) {
+        var wf=p.workflow;
+        if(workflowFilter.SelectedIndex<=0)return true;
+        if(wf==null)return false;
+        switch(workflowFilter.SelectedIndex){
+            case 1:return !wf.Scheduled;
+            case 2:return wf.Scheduled;
+            case 3:return wf.CurrentState=="running";
+            case 4:return wf.NeedsAttention;
+            case 5:return wf.ReadyToRun;
+            default:return true;
+        }
+    }
     bool InSection(Project p,int i) {
         return i==7?p.pinned&&p.state!="archived":i==5?p.Due:Category(p)==i;
     }
@@ -176,18 +216,23 @@ partial class Board {
         Get<StackPanel>("Inspector").Margin=new Thickness(compact?13:19,low?12:18,compact?11:17,14);
         Get<TextBlock>("ListTitle").FontSize=compact?21:25;
         Get<TextBlock>("Title").FontSize=compact?18:21;
-        Get<TextBlock>("Hint").Text=compact?"Search activity":"Search services, files, folders or ports";
+        SearchHint();
         scope.Width=compact?195:Math.Min(380,width*.28);
         Btn("Refresh").Content=compact?null:"Scan";
         Btn("New").Content=compact?"Add":"Add service";
         Show("KeyTip",!compact&&query.Text.Length==0);
         CalendarLayout();
     }
+    void SearchHint(){
+        Text("Hint",compact?"Search activity":OnWorkflows?"Search workflows, scripts or outputs":"Search services, files, folders or ports");
+        Btn("Reset").Content=compact&&OnWorkflows?"Reset":"Reset filters";
+    }
     bool HasFolder { get{return Has(scope.Text)&&scope.Text!=AllFolders;} }
-    bool Filtered { get{return Has(query.Text)||SelectedSource!=null||year.SelectedIndex>0||HasFolder||day!="";} }
+    bool Filtered { get{return Has(query.Text)||SelectedSource!=null||year.SelectedIndex>0||HasFolder||day!=""||OnWorkflows&&workflowFilter.SelectedIndex>0;} }
     void ResetFilters() {
         updating=true;
         query.Clear();day="";scope.Text=AllFolders;children.IsChecked=true;
+        workflowFilter.SelectedIndex=0;
         if(year.Items.Count>0)year.SelectedIndex=0;
         if(provider.Items.Count>0)provider.SelectedIndex=0;
         updating=false;preferred="";lastSource=null;StoreOptions();QueryChanged();query.Focus();
@@ -206,7 +251,12 @@ partial class Board {
             Text("EmptyHint","Choose All services to start one. Busy ports without a verified owner stay out of this view.");
             Btn("EmptyReset").Content="All services";return;
         }
-        var section=filter.SelectedIndex;
+        if(OnWorkflows){
+            Text("EmptyHeading",Filtered?"No matching workflows":"No workflows found");
+            Text("EmptyHint",Filtered?"Try another status, source, folder or date.":"Connect an agent in History sources, or check Schedule sources below.");
+            Btn("EmptyReset").Content=Filtered?"Reset filters":"History sources";return;
+        }
+        var section=Section;
         Text("EmptyHeading",Filtered?"No matching activity":section==7?"Keep a service here":section==5?"All caught up":"No activity yet");
         Text("EmptyHint",Filtered?"Try fewer words, another agent or a wider date range.":
             section==7?"Select the star beside a service or file to pin it here.":section==5?"Use Review in a week on any item to revisit it here.":
@@ -233,7 +283,11 @@ partial class Board {
     }
     void WireWorkspace(){
         sort=Get<ComboBox>("Sort");
-        filter.ItemsSource=sections.Select((name,i)=>new SourceChoice{Name=name,Title=name,Icon=symbols[i]}).ToArray();
+        workflowFilter=Get<ComboBox>("WorkflowFilter");
+        workflowFilter.SelectionChanged+=delegate{if(!updating){preferred="";monthLimit=2;Refilter();}};
+        Btn("Schedules").Click+=delegate{if(view!=null)BuildSchedulesDialog().ShowDialog();};
+        Btn("LibraryGuide").Click+=delegate{BuildLibraryGuide().ShowDialog();};
+        filter.ItemsSource=navigation.Select(i=>new SourceChoice{Name=sections[i],Title=sections[i],Icon=symbols[i],Description=sectionHelp[i]}).ToArray();
         filter.SelectedIndex=0;
         sort.SelectionChanged+=delegate{if(!updating){preferred="";monthLimit=2;Refilter();}};
         Btn("Pin").Click+=delegate{TogglePin();};
@@ -242,7 +296,7 @@ partial class Board {
         Btn("EmptyReset").Click+=delegate{
             if(liveOnly||manualOnly){manualOnly=liveOnly=false;AttachLive();ResetFilters();}
             else if(Filtered)ResetFilters();
-            else if(filter.SelectedIndex>=5)filter.SelectedIndex=0;
+            else if(!OnWorkflows&&Section>=5)filter.SelectedIndex=0;
             else ShowSources();
         };
         Btn("Collapse").Click+=delegate{hideCalendar=Get<StackPanel>("Calendar").Visibility==Visibility.Visible;calendarOverride=true;CalendarLayout();StoreOptions();};

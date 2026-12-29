@@ -33,7 +33,12 @@ test('Normal board add and find need no repository and limit history to the sele
   };
   assert.equal(invoke('add','codex')[0].count,2);
   assert.equal(invoke('status').length,1);
-  assert.equal(invoke('status','--all').length,4);
+  const all=invoke('status','--all');
+  assert.equal(all.filter(item=>item.status!=='workflow').length,4);
+  assert.equal(all.filter(item=>item.status==='workflow').length,1);
+  const [flow]=invoke('status','--workflows');
+  assert.deepEqual(flow.workflow.outputs,['/home/demo/preview/plot.html']);
+  assert.equal(flow.count,1);
   assert.equal(invoke('find','--scripts','plot.html')[0].artifact,'/home/demo/preview/plot.html');
   assert.equal(invoke('find','--tools')[0].status,'tool');
   assert.equal(invoke('find','--http')[0].status,'contact');

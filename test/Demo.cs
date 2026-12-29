@@ -18,6 +18,43 @@ partial class Board {
         row.count=row.uses.Length;row.first=row.uses.Last().at;row.last=row.uses.First().at;
     }
     static void NoLaunch(int port){throw new Exception("A documentation view attempted to launch a service.");}
+    static void AddWorkflowExamples(List<Project> rows,DateTime end,string[] agents){
+        const string scheduler="Task Scheduler";
+        var titles=new[]{"Newsletter archive","Weekly traffic report","Product catalog","Podcast transcripts",
+            "Thumbnail generator","Inventory export","Release notes","Map tiles"};
+        var sources=new[]{agents[0],agents[1],scheduler,agents[2],agents[3],scheduler,agents[0],agents[1]};
+        var random=new Random(731);
+        for(int i=0;i<titles.Length;i++){
+            bool timed=sources[i]==scheduler;
+            string dir=@"C:\Demo\"+(i==0?"newsletter":"reports");
+            var row=Sample(titles[i],"workflow",sources[i],dir,end.Year);
+            row.start="";
+            row.family=timed?"Scheduled script":"Agent workflow";
+            row.purpose=i==0?"Collect new articles and publish the newsletter as an RSS feed.":titles[i];
+            row.workflow=new WorkflowInfo{kind=timed?"scheduled":"once",state=timed?"scheduled":"completed",
+                scheduler=timed?scheduler:"",schedule=timed?"Daily at 08:00":"No matching schedule found"};
+            var events=new List<Use>();
+            for(int d=i;d<345;d+=random.Next(5,35)){
+                var when=end.AddDays(-d);
+                var last=DemoEvent(row,when,sources[i]);
+                if(i==0){
+                    var first=DemoEvent(row,when.AddMinutes(-2),sources[i]);
+                    first.why="gather.py · Completed";last.why="publish.py · Completed";
+                    events.Add(first);
+                }
+                events.Add(last);
+            }
+            AddEvents(row,events);
+            if(i==0){
+                row.workflow.scripts=new[]{dir+@"\gather.py",dir+@"\publish.py"};
+                row.workflow.outputs=new[]{dir+@"\reports\articles.xml",dir+@"\reports\index.html"};
+                row.workflow.runner=new WorkflowRunner{recovered=true,directory=dir,fingerprint=new string('a',64),
+                    provenance=sources[i]+" · "+row.last,
+                    commands=new[]{@"python gather.py --limit 40",@"python publish.py --output reports\articles.xml"}};
+            }
+            rows.Add(row);
+        }
+    }
     public void Demo(){
         BuildWindow();
         var end=new DateTime(2026,12,16,15,32,0);
@@ -73,6 +110,7 @@ partial class Board {
                 rows.Add(row);
             }
         }
+        AddWorkflowExamples(rows,end,agents);
         pins.Add(examples[0].title);
         pins.Add(examples[2].title);
         var sources=agents.Select(agent=>new Source{label=agent,status="Connected",root=@"C:\Demo\history"}).ToArray();
@@ -95,6 +133,17 @@ partial class Board {
         program.Text=@"C:\Program Files\nodejs\node.exe"+program.Text.Substring(split);
         Preview(610,485,"run.png",dialog,true);
         dialog.Close();
+        Btn("LiveOnly").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Section=WorkflowSection;
+        if(Current.name!="Newsletter archive"||!Btn("WorkflowRun").IsEnabled||!Btn("WorkflowSchedule").IsEnabled)
+            throw new Exception("The demo should show the recovered newsletter workflow.");
+        Preview(1270,882,"workflows.png",null,true);
+        var review=BuildWorkflowDialog(Current,"run",(action,value)=>{throw new Exception("Unexpected workflow action.");});
+        Preview(670,525,"workflow-review.png",review,true);
+        review.Close();
+        var guide=BuildLibraryGuide();
+        Preview(680,715,"guide.png",guide,true);
+        guide.Close();
         Console.WriteLine("Wrote synthetic documentation screenshots to docs/images.");
     }
     static TextBox FindProgram(DependencyObject node){
