@@ -18,7 +18,7 @@
 
 ## What can I do with it?
 
-- **Forgot which project used a port?** Filter by folder or pick a day on the calendar. Different projects can share a port in the history. If it's busy now, supported services offer another port.
+- **Can't find a dashboard or service your agent started?** Pick a day on the calendar or filter by folder to see what ran. You don't need to remember the name or port.
 - **Left a server running?** Click the **running** count. You can stop or restart a verified process, even if an agent started it. Uncertain matches stay read-only.
 - **Looking for a script or file?** Open **Scripts & files** to find recorded commands and outputs.
 
