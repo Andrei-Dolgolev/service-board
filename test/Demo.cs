@@ -64,6 +64,7 @@ partial class Board {
                         scripts=row.workflow.scripts,outputs=row.workflow.outputs};
                 }).ToArray();
             }
+            foreach(var use in row.uses.Where(u=>u.source!=row.workflow.scheduler))use.outputs=row.workflow.outputs;
             rows.Add(row);
         }
     }
@@ -193,8 +194,7 @@ partial class Board {
         guide.Close();
 
         var rediscover=BuildRediscover();
-        var sort=FormBody(rediscover).Children.OfType<DockPanel>().Single().Children.OfType<ComboBox>().Last();
-        sort.SelectedIndex=1;
+
         Preview(785,932,"rediscover.png",rediscover,true);
         rediscover.Close();
 

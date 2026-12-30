@@ -14,20 +14,25 @@ using System.Windows.Input;
 using System.Windows.Media;
 
 partial class Board {
-    void ExploreDataset(Project p,Window owner=null,OverlapField field=null,string term=""){
+    void ExploreDataset(Project p,Window owner=null,OverlapField field=null,string term="",int expected=0){
         if(p==null||p.dataset==null)return;
         var browser=new DatasetExplorer(w,p.name,p.dataset.path,p.dataset.format,p.id,
             request=>Task.Run(()=>Json().Deserialize<DatasetPage>(Run("dataset-query",request))),
             ()=>Task.Run(()=>Json().Deserialize<DatasetCounts>(Run("dataset-counts",new{id=p.id}))));
         if(owner!=null&&owner.IsLoaded)browser.Dialog.Owner=owner;
         browser.Dialog.Loaded+=delegate{
-            browser.Search.Text=term??"";
-            browser.LoadPage(0,field==null?null:field.table,field==null?null:field.column);
+            if(field==null)browser.LoadPage(0);
+            else browser.LoadComparison(field,term,expected);
         };
         browser.Dialog.ShowDialog();
     }
 
+    sealed class ComparisonScope {
+        public string[] keys;
+        public int rows,expected;
+    }
     sealed class DatasetRequest {
+        public ComparisonScope match;
         public string id,table,search,column,sort;
         public bool desc;
         public int offset,limit;
@@ -128,6 +133,17 @@ partial class Board {
         readonly ProgressBar progress;
         readonly Button retry;
         DatasetPage page;
+        OverlapField compared;
+        int expected;
+        public void LoadComparison(OverlapField field,string term,int count){
+            Search.Text=term;
+            compared=field;expected=count;
+            LoadPage(0);
+        }
+        void RunTextSearch(){
+            compared=null;
+            LoadPage(0);
+        }
         string order="",applied="";
         string original="",pretty;
         bool descending,busy,closed,setting,showingOriginal;
@@ -254,6 +270,7 @@ partial class Board {
             layout.Children.Add(center);
 
             Search.TextChanged+=delegate{
+                if(!setting)compared=null;
                 placeholder.Visibility=Search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
                 Controls();
             };
@@ -262,9 +279,9 @@ partial class Board {
                 order="";descending=false;Search.Clear();Fields.SelectedIndex=0;
                 LoadPage(0);
             };
-            Fields.SelectionChanged+=delegate{if(!setting)Controls();};
-            Search.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;LoadPage(0);}};
-            SearchButton.Click+=delegate{LoadPage(0);};
+            Fields.SelectionChanged+=delegate{if(!setting){compared=null;Controls();}};
+            Search.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;RunTextSearch();}};
+            SearchButton.Click+=delegate{RunTextSearch();};
             Reset.Click+=delegate{Search.Clear();Fields.SelectedIndex=0;order="";descending=false;LoadPage(0);};
             retry.Click+=delegate{LoadPage(0);};
             Previous.Click+=delegate{LoadPage(Math.Max(0,page.offset-page.limit));};
@@ -458,7 +475,7 @@ partial class Board {
         }
 
         string Field {get{return Fields.SelectedIndex<=0?"":(string)Fields.SelectedItem;}}
-        string Filter {get{return Field+"\n"+Search.Text;}}
+        string Filter {get{return (compared==null?"":"exact\n")+Field+"\n"+Search.Text;}}
         void Controls(){
             bool loaded=page!=null&&!busy;
             bool clean=loaded&&applied==Filter;
@@ -467,6 +484,8 @@ partial class Board {
             Tables.IsEnabled=!busy&&Tables.Items.Count>1;
             Fields.IsEnabled=!busy&&Fields.Items.Count>1;
             SearchButton.IsEnabled=Search.IsEnabled=!busy;
+            SearchButton.Content=compared==null?"Search":"Text search";
+            SearchButton.ToolTip=compared==null?"Search for text":"Switch to text search, including partial matches";
             Reset.IsEnabled=!busy&&(Has(order)||Search.Text.Length>0||Fields.SelectedIndex>0||applied!="\n");
             GridView.IsEnabled=loaded;
             Previous.IsEnabled=clean&&page.offset>0;
@@ -494,10 +513,13 @@ partial class Board {
                 SetColumns();
                 GridView.ItemsSource=page.rows;
                 message.Text=page.rows.Length>0?"":
+                    request.match!=null&&request.match.rows==0?"No exact match found in this field.":
                     Search.Text.Length>0?"No matching rows. Clear the search or choose another field.":
                     page.offset>0?"This page is empty. Go back to the previous page.":"No records in this table.";
                 message.Visibility=page.rows.Length>0?Visibility.Collapsed:Visibility.Visible;
-                notice.Text=result.notice??"";notice.ToolTip=notice.Text;
+                string scope=request.match==null?"":(expected>0?"Exact matches in the first "+request.match.rows.ToString("N0")+" sampled rows":
+                    "Full field checked · "+(result.total==0?"No exact matches":"Exact matches found"))+" · "+compared.Label;
+                notice.Text=FeedJoin(scope,result.notice);notice.ToolTip=notice.Text;
                 notice.Visibility=Has(notice.Text)?Visibility.Visible:Visibility.Collapsed;
                 if(page.columns.Length>0&&page.rows.Length>0){
                     var col=GridView.Columns[Math.Max(0,Array.IndexOf(page.columns,order))];
@@ -513,8 +535,12 @@ partial class Board {
             bool refocus=Search.IsKeyboardFocusWithin||SearchButton.IsKeyboardFocusWithin;
             var request=new DatasetRequest{id=id,table=startTable??(Tables.SelectedValue as string)??"",column=startField??Field,
                 search=Search.Text,sort=order,desc=descending,offset=offset,limit=50};
+            if(compared!=null){
+                request.table=compared.table;request.column=compared.column;
+                request.match=new ComparisonScope{keys=compared.keys??new string[0],expected=expected,rows=expected>0?compared.rows:0};
+            }
             busy=true;
-            Count.Text="Reading data…";notice.Visibility=Visibility.Collapsed;
+            Count.Text=compared!=null&&expected==0?"Checking full field…":"Reading data…";notice.Visibility=Visibility.Collapsed;
             retry.Visibility=message.Visibility=Visibility.Collapsed;
             Copy.IsEnabled=false;
             Controls();
@@ -524,7 +550,7 @@ partial class Board {
             }catch(Exception e){
                 if(closed)return;
                 page=null;GridView.ItemsSource=null;GridView.Columns.Clear();
-                Count.Text="Could not read dataset";
+                Count.Text=compared==null?"Could not read dataset":"Check incomplete · result unknown";
                 string error=Has(e.Message)?e.Message:"Check that the file is available and try again.";
                 message.Text=error.Length>240?error.Substring(0,239)+"…":error;
                 message.Visibility=retry.Visibility=Visibility.Visible;

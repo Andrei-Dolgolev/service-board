@@ -192,4 +192,9 @@ with tempfile.TemporaryDirectory(dir=Path.home(),prefix='Board SQL ') as root:
     const lines=createInterface({input:child.stdout});
     const file=await Promise.race([once(lines,'line').then(([s])=>s),closed.then(()=>{throw Error('Ubuntu fixture failed');})]);
     await exercise(file,packed);
+    for(const rows of [3,0]){
+      const exact=await querySQLite(file,{table,column:'product name',search:'ÉCLAIR',match:{keys:[],rows,expected:rows?1:0}});
+      assert.equal(exact.total,1);
+      assert.equal(exact.rows[0][1],'Éclair');
+    }
   });

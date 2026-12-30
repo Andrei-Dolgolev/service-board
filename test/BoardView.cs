@@ -234,6 +234,20 @@ partial class Board {
             throw new Exception("Two runs in the same minute need distinct labels.");
         olderVersion.at=originalDate;
         Apply(all,false);
+        var rediscovered=new RediscoverView(this);
+        rediscovered.Order.SelectedIndex=1;
+        rediscovered.Find.Text="earlier.xml";
+        var olderRow=FormBody(rediscovered.Dialog).Children.OfType<StackPanel>().Last().Children.OfType<Border>().Single();
+        Descendant<Button>(olderRow).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!rediscoverBack||displayedWorkflow.runner!=older||versions.SelectedItem!=olderVersion)
+            throw new Exception("Rediscover opened steps from a different run.");
+        var back=new RediscoverView(this);
+        if(back.Order.SelectedIndex!=1||back.Find.Text!="earlier.xml"||back.Results.Single().Key!=rediscover.Key)
+            throw new Exception("Rediscover lost its query, order or selection.");
+        Preview(785,705,"synthetic-rediscover-return.png",back.Dialog);
+        back.Dialog.Close();
+        rediscoverBack=false;Show("BackToActivity",false);
+        workflowFilter.SelectedIndex=5; // Rediscover opens unfiltered details. Resume the Ready to run test.
         foreach(string term in new[]{"earlier.xml","--limit 12"}){
             query.Text=term;
             if(Current==null||Current.visible.Length!=1||displayedWorkflow.runner!=older||versions.SelectedItem!=olderVersion)
@@ -506,6 +520,7 @@ class BoardViewTest {
     [STAThread] public static void Main(string[] args){
         try {
             if(args.Contains("--screenshots"))new Board().Demo();
+            else if(args.Contains("--recall")||args.Contains("--mixed"))new Board().TestRetrieval(args.Contains("--mixed"));
             else new Board().TestView();
         }
         catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}

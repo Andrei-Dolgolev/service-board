@@ -34,6 +34,14 @@ partial class Board {
         if(start.Get<ProgressBar>("SourceActivity").IsIndeterminate||!start.Get<TextBlock>("SourceUpdate").Text.Contains("1 service"))
             throw new Exception("Initial connection summary must show results.");
         start.Preview(1134,795,"synthetic-first-result.png");
+        start.Apply(new View{services=new[]{ExampleDataset("Archive","CSV",@"D:\Demo\archive.csv",5,"CSV",1),
+            ExampleDataset("Latest","CSV",@"D:\Demo\latest.csv",1,"CSV",1)},sources=sources},true);
+        if(!start.Get<TextBlock>("SourceUpdate").Text.Contains("2 datasets")||
+            start.Get<TextBlock>("EmptyHeading").Text!="2 datasets found")throw new Exception("Dataset-only scan looks empty.");
+        start.Preview(1140,790,"synthetic-only-datasets.png");
+        ((Button)start.Get<WrapPanel>("SourceLinks").Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!start.OnDatasets||start.list.Items.Count!=2)throw new Exception("Dataset scan shortcut failed.");
+        start.Section=0;
         start.Btn("DismissSourceNotice").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         start.Apply(data,true);
         if(start.Get<Border>("SourceNotice").Visibility!=Visibility.Collapsed)throw new Exception("Dismissed summary reappeared.");

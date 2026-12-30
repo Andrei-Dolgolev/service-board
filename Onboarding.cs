@@ -40,6 +40,22 @@ partial class Board {
         Show(progress,busy);
         Get<ProgressBar>(progress).IsIndeterminate=busy;
     }
+    int FirstAvailableSection(){
+        return navigation.FirstOrDefault(i=>i!=ActivitySection&&view.services.Any(p=>Category(p)==i));
+    }
+    void ShowSourceLinks(bool visible){
+        var links=Get<WrapPanel>("SourceLinks");
+        links.Children.Clear();
+        if(visible)foreach(int index in navigation.Where(i=>i!=ActivitySection&&i!=6)){
+            int section=index;
+            if(!view.services.Any(p=>Category(p)==section))continue;
+            var button=new Button{Content="View "+sections[section].ToLowerInvariant(),Style=(Style)w.FindResource("ghost"),
+                Foreground=ColorBrush("#075F4B"),Margin=new Thickness(0,3,8,0),Padding=new Thickness(4,2,4,2),FontSize=12};
+            button.Click+=delegate{manualOnly=liveOnly=dailyMode=false;ResetFilters();Section=section;list.Focus();};
+            links.Children.Add(button);
+        }
+        links.Visibility=links.Children.Count==0?Visibility.Collapsed:Visibility.Visible;
+    }
     void UpdateOnboarding(){
         bool wasFirst=WelcomeVisible;
         bool first=view.services.Length==0&&!view.sources.Any(s=>s.status=="Connected"||s.status=="Catching up");
@@ -47,6 +63,7 @@ partial class Board {
         Show("LibraryRail",!first);
         Show("LibraryBody",!first);
         if(first!=wasFirst&&w.IsLoaded)FocusStartingControl();
+        ShowSourceLinks(false);
         if(connecting)return;
         var source=view.sources.FirstOrDefault(s=>s.id==recentSource&&recentSource!=null);
         if(first&&source==null)source=view.sources.FirstOrDefault();
@@ -64,9 +81,17 @@ partial class Board {
             int flows=view.services.Count(p=>Category(p)==WorkflowSection);
             int files=view.services.Count(p=>Category(p)==1);
             info=title+(busy?" is still scanning. ":" connected. ");
-            if(apps+flows+files==0)info+=busy?"Keep this window open for the first results.":"No launches or scripts yet. New activity is checked every minute.";
-            else info+="Library totals  ·  "+apps+(apps==1?" service":" services")+"  ·  "+flows+
-                (flows==1?" workflow":" workflows")+"  ·  "+files+" in Scripts & files";
+            int data=view.services.Count(p=>Category(p)==DatasetSection);
+            int other=view.services.Count(p=>Category(p)>=2&&Category(p)<=4);
+            var totals=new[]{apps==0?null:apps+(apps==1?" service":" services"),
+                flows==0?null:flows+(flows==1?" workflow":" workflows"),
+                files==0?null:files+" in Scripts & files",data==0?null:data+(data==1?" dataset":" datasets"),
+                other==0?null:other+(other==1?" other item":" other items")};
+            if(!totals.Any(Has))info+=busy?"Keep this window open for the first results.":"No recorded activity yet. New activity is checked every minute.";
+            else{
+                info+="Library totals  ·  "+FeedJoin(totals);
+                if(!busy)ShowSourceLinks(true);
+            }
         }
         ConnectionMessage(info,busy);
     }

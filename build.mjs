@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const sources = [
-  'Board.cs','Activity.cs','DailyActivity.cs','ActivityFeed.cs','ActivitySessions.cs','ActivityNavigation.cs','Dialogs.cs','Shell.cs','LibrarySearch.cs','Onboarding.cs','Datasets.cs','RelatedDatasets.cs','DatasetExplorer.cs','Runtime.cs','Ubuntu.cs',
+  'Board.cs','Activity.cs','DailyActivity.cs','ActivityFeed.cs','Rediscover.cs','ActivitySessions.cs','ActivityNavigation.cs','Dialogs.cs','Shell.cs','LibrarySearch.cs','Onboarding.cs','Datasets.cs','RelatedDatasets.cs','DatasetExplorer.cs','Runtime.cs','Ubuntu.cs',
   'Coverage.cs','LiveBoard.cs','WindowsFolder.cs','WindowsIdentity.cs',
   'Launchers.cs','Compose.cs','UbuntuApps.cs'
 ];

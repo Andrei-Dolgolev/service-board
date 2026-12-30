@@ -119,13 +119,14 @@ partial class Board {
         if(!InFeed||day!="2026-05-03"||lines().Count(l=>l.Kind=="Folder")!=1)
             throw new Exception("Back failed to restore the project's original day.");
         feedOrder.SelectedIndex=0;
-        var past=BuildRediscover();
-        Preview(785,705,"synthetic-rediscover.png",past);
-        var mode=Descendant<ComboBox>(FormBody(past));
-        mode.SelectedIndex=1;
-        if(!FormBody(past).Children.OfType<StackPanel>().Last().Children.OfType<Border>().Any())
-            throw new Exception("Rediscover must surface a recorded service.");
-        past.Close();
+        var past=new RediscoverView(this);
+        Preview(785,705,"synthetic-rediscover.png",past.Dialog);
+        if(past.Results.Length!=3||!past.Results.Any(r=>r.Card.id==inside.id))throw new Exception("Export target missing or noisy mentions included.");
+        past.Mode.SelectedIndex=4;
+        if(past.Results.Length!=55)throw new Exception("All files lost the dataset references.");
+        past.Mode.SelectedIndex=1;
+        if(!past.Results.Any(r=>r.Card.id==app.id))throw new Exception("Rediscover must surface a recorded service.");
+        past.Dialog.Close();
         var setup=BuildAgentSetup();
         var client=Descendant<ComboBox>(FormBody(setup));
         var configBox=Descendant<TextBox>(FormBody(setup));

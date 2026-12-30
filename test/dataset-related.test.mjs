@@ -119,3 +119,68 @@ test('A partial sample keeps distinct counts separate from the first hundred exa
   assert.equal(hit.right.total,2500);
   for(const key of ['examples','leftOnly','rightOnly'])assert.equal(hit[key].length,100);
 });
+
+test('Comparison links open the counted rows. Full checks are explicit and use the exact field.',async t=>{
+  const dir=folder(t);if(!dir)return;
+  const {datasetQuery,datasetRefs}=await import('../lib/datasets.mjs');
+  const csv=join(dir,'latest.csv'),dbFile=join(dir,'archive.sqlite'),json=join(dir,'archive.json');
+  const labels=['Alpha Town','ALPHA   TOWN','Alpha Township','Cedar Ridge','Maple Court',...Array.from({length:2043},(_,i)=>'Oak Creek '+i),'Winter launch'];
+  writeFileSync(csv,'label,sequence\n'+labels.map((n,i)=>n+','+(i+1)).join('\n'));
+  const rows=labels.map((n,i)=>({detail:{'a.b':n,a:{b:'Unrelated'},other:'Alpha Town'},sequence:i+1}));
+  writeFileSync(json,JSON.stringify(rows));
+  const db=new DatabaseSync(dbFile);
+  db.exec('CREATE TABLE store(detail JSONB, sequence INTEGER, _board_position TEXT); BEGIN');
+  const insert=db.prepare('INSERT INTO store VALUES (jsonb(?),?,?)');
+  for(const row of rows)insert.run(JSON.stringify(row.detail),row.sequence,'hidden');
+  db.exec('COMMIT');db.close();
+  const refs=datasetRefs([],[],[csv,json,dbFile].map((path,i)=>({path,ref:'case'+i,role:'output',time:1700000000000})));
+  const [a,b,c]=[...refs.keys()];
+  const comparison=await relatedDatasets(refs,{id:a});
+  assert.equal(comparison.matches.length,2);
+  for(const id of [a,b,c]){
+    const pair=comparison.matches.find(r=>r.id===(id===a?b:id)).hits[0];
+    const side=id===a?pair.left:pair.right;
+    assert.deepEqual(side.keys,id===a?[]:['a.b']);
+    const query={id,table:side.table,column:side.column,search:'Alpha Town',
+      match:{keys:side.keys,rows:side.rows,expected:2}};
+    const sample=await datasetQuery(refs,query);
+    assert.deepEqual(sample.rows.map(r=>r[1]),['1','2']);
+    const sorted=await datasetQuery(refs,{...query,limit:1,sort:'sequence',desc:true});
+    assert.equal(sorted.rows[0][1],'2');
+    assert.equal((await datasetQuery(refs,{...query,offset:1,limit:1})).rows[0][1],'2');
+    const verify=search=>datasetQuery(refs,{...query,search,match:{keys:side.keys,rows:0,expected:0}});
+    assert.equal((await verify('Winter launch')).rows[0][1],'2049');
+    assert.equal((await verify('Absent label')).total,0);
+    await assert.rejects(datasetQuery(refs,{...query,match:{...query.match,expected:1}}),/sample has changed/);
+    await assert.rejects(datasetQuery(refs,{...query,match:{...query.match,sql:'SELECT'}}),/comparison/);
+  }
+  assert.deepEqual((await datasetQuery(refs,{id:a,column:'label',search:'Alpha Town'})).rows.map(r=>r[1]),['1','3']);
+});
+
+test('The profile budget cannot split a row or overstate the sample window',()=>{
+  const columns=Array.from({length:128},(_,i)=>'field'+i);
+  const rows=Array.from({length:2048},(_,i)=>['Hill '+i%100,...Array(127).fill('{"v":"abc"}')]);
+  const data=profile({samples:[{columns,rows,table:'Records'}]});
+  const first=data.fields[0];
+  assert.ok(data.partial&&first.clipped);
+  assert.equal(first.rows,Math.floor(320000/255));
+  assert.equal(first.values.get('hill 0').count,Math.ceil(first.rows/100));
+});
+
+test('WITHOUT ROWID keeps the same row across index choices. A skipped blob cannot prove absence.',async t=>{
+  const dir=folder(t);if(!dir)return;
+  const {querySQLite,sampleSQLite}=await import('../lib/dataset-sqlite.mjs');
+  const path=join(dir,'regions.db'),db=new DatabaseSync(path);
+  db.exec('CREATE TABLE store(id INTEGER PRIMARY KEY, detail JSONB, value TEXT, filler TEXT) WITHOUT ROWID; CREATE INDEX ordered ON store(value)');
+  for(const [i,name] of ['West Town','East Town','South Town','North Town'].entries()){
+    db.prepare('INSERT INTO store VALUES (?,jsonb(?),?,?)').run(i+1,JSON.stringify({name,padding:'A'.repeat(i?15:135000)}),name,'xyz'.repeat(140));
+  }
+  db.close();
+  assert.equal((await sampleSQLite(path)).samples[0].rows[0][2],'West Town');
+  for(const rows of [4,0]){
+    const result=await querySQLite(path,{table:'store',column:'value',search:'West Town',match:{rows,expected:rows?1:0,keys:[]}});
+    assert.equal(result.rows[0][2],'West Town');
+    assert.equal(result.rows[0][0],'1');
+  }
+  await assert.rejects(querySQLite(path,{table:'store',column:'detail',search:'West Town',match:{rows:0,expected:0,keys:['name']}}),/unknown/);
+});

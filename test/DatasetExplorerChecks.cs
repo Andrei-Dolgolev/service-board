@@ -33,6 +33,16 @@ partial class Board {
         through.LoadPage(0,"articles","source");
         if(routed==null||routed.search!="Paper Trail"||routed.table!="articles"||routed.column!="source"||
             through.Fields.SelectedItem as string!="source")throw new Exception("Lost field or value on comparison drilldown.");
+        var matched=new OverlapField{table="articles",column="source",field="source.title",keys=new[]{"title"},rows=150};
+        through.LoadComparison(matched,"Paper Trail",126);
+        if(routed.match==null||routed.match.expected!=126||routed.match.rows!=150||routed.match.keys.Single()!="title")
+            throw new Exception("Lost exact comparison scope on load.");
+        through.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(routed.match==null||routed.offset==0)throw new Exception("Paging changed exact matching.");
+        through.SearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(routed.match!=null)throw new Exception("Text search retained comparison filter.");
+        through.LoadComparison(matched,"Paper Trail",0);
+        if(routed.match==null||routed.match.rows!=0||routed.match.expected!=0)throw new Exception("Missing full check.");
         through.Dialog.Close();
         DatasetRequest last=null;
         bool fail=false;

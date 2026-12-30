@@ -1,6 +1,6 @@
 {
   "name": "local-service-board",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Find and run local services from your agent history. Native Windows desktop and offline CLI.",
   "license": "MIT",
   "type": "module",
@@ -13,6 +13,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test",
+    "test:recall": "node test/recall-fixture.mjs --generate && node test/recall-fixture.mjs --generate --mixed && test-ui.cmd --recall && BoardViewTest.exe --mixed",
     "start": "node cli.mjs",
     "test:windows": "test-runtime.cmd && test-ui.cmd"
   },
@@ -37,6 +38,7 @@
     "Activity.cs",
     "DailyActivity.cs",
     "ActivityFeed.cs",
+    "Rediscover.cs",
     "ActivitySessions.cs",
     "ActivityNavigation.cs",
     "Dialogs.cs",
@@ -59,6 +61,7 @@
     "lib/session-origin.mjs",
     "lib/datasets.mjs",
     "lib/dataset-related.mjs",
+    "lib/dataset-match.mjs",
     "lib/dataset-index.mjs",
     "lib/dataset-evidence.mjs",
     "lib/dataset-transcripts.mjs",

@@ -62,61 +62,6 @@ partial class Board {
         feedRows.ApplyTemplate();
         return feedRows.Template.FindName("ActivityFeed",feedRows) as ScrollViewer;
     }}
-    Window BuildRediscover() {
-        var panel=new DialogSurface(w,"Rediscover","Browse past work across all folders. Choose an item to inspect it without starting it.",790,750);
-        var mode=new ComboBox{Style=(Style)w.FindResource(typeof(ComboBox)),ItemsSource=new[]{"Workflows","Local services"},SelectedIndex=0,Width=143,Margin=new Thickness(0,0,10,0)};
-        var order=new ComboBox{Style=(Style)w.FindResource(typeof(ComboBox)),ItemsSource=new[]{"Oldest activity first","Latest activity first"},SelectedIndex=0,Width=179};
-        AutomationProperties.SetName(mode,"Items to rediscover");
-        AutomationProperties.SetName(order,"Order by last recorded activity");
-        var toolbar=new DockPanel{Margin=new Thickness(0,1,0,8)};
-        toolbar.Children.Add(mode);toolbar.Children.Add(order);
-        var counter=new TextBlock{VerticalAlignment=VerticalAlignment.Center,TextAlignment=TextAlignment.Right,Foreground=ColorBrush("#546C7C")};
-        toolbar.Children.Add(counter);
-        panel.Body.Children.Add(toolbar);
-        var rows=new StackPanel();
-        panel.Body.Children.Add(rows);
-        Action render=()=>{
-            rows.Children.Clear();
-            var items=view.services.Where(p=>Category(p)==(mode.SelectedIndex==0?WorkflowSection:0)&&Has(p.last))
-                .OrderBy(p=>p.last,StringComparer.Ordinal).ThenBy(p=>p.name).ToArray();
-            if(order.SelectedIndex==1)Array.Reverse(items);
-            counter.Text=items.Length.ToString("N0")+" recorded";
-            if(items.Length==0)rows.Children.Add(new TextBlock{Text="No dated items yet. Try another category or connect more history.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,24,0,0)});
-            string previous=null;
-            foreach(var p in items){
-                DateTime stamp;
-                if(!DateTime.TryParseExact(p.last,"yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out stamp))continue;
-                var month=stamp.ToString("MMMM yyyy",CultureInfo.InvariantCulture);
-                if(previous!=month){
-                    previous=month;
-                    rows.Children.Add(new TextBlock{Text=month,FontSize=14,FontWeight=FontWeights.SemiBold,Foreground=ColorBrush("#12765F"),Margin=new Thickness(0,18,0,4)});
-                }
-                var row=new DockPanel{LastChildFill=true};
-                var open=new Button{Content=p.IsWorkflow?"View workflow":"View service",Style=(Style)w.FindResource("ghost"),MinWidth=112,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
-                AutomationProperties.SetName(open,open.Content+" "+p.name);
-                DockPanel.SetDock(open,Dock.Right);
-                open.Click+=delegate{panel.Dialog.Close();GoToCard(Category(p),p.id);};
-                row.Children.Add(open);
-                var info=new StackPanel();
-                var label=FeedJoin(stamp.ToString("MMM d",CultureInfo.InvariantCulture),p.name);
-                info.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,FontSize=15,FontWeight=FontWeights.SemiBold});
-                string[] output=p.IsWorkflow?p.workflow.outputs:null;
-                var files=(output??new string[0]).Select(FeedFolder).Where(Has).Distinct().ToArray();
-                var details=files.Length==0?p.purpose:"Outputs    "+String.Join(", ",files.Take(4))+(files.Length>4?" +"+(files.Length-4):"");
-                info.Children.Add(new TextBlock{Text=details,TextWrapping=TextWrapping.Wrap,FontSize=13,Margin=new Thickness(0,4,0,3)});
-                var sub=FeedJoin(String.Join(", ",(p.uses??new Use[0]).Select(FeedAgent).Distinct().Take(3)),FeedFolder(p.location),p.IsWorkflow?p.workflow.state:p.family);
-                info.Children.Add(new TextBlock{Text=sub,FontSize=12,Foreground=ColorBrush("#546C7C"),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=p.location});
-                row.Children.Add(info);
-                rows.Children.Add(new Border{Child=row,BorderThickness=new Thickness(0,0,0,1),BorderBrush=ColorBrush("#DFE7EA"),Padding=new Thickness(0,11,0,11)});
-            }
-        };
-        mode.SelectionChanged+=delegate{render();};
-        order.SelectionChanged+=delegate{render();};
-        render();
-        panel.Action("Done",true).IsCancel=true;
-        return panel.Dialog;
-    }
-
     Window BuildAgentSetup() {
         var panel=new DialogSurface(w,"Agent access","Let a connected agent look up previous work. No background server is required.",744,665);
         var mode=new ComboBox{Style=(Style)w.FindResource(typeof(ComboBox)),ItemsSource=new[]{"Codex  ·  Windows","Claude Code  ·  Windows","Claude Code  ·  Ubuntu on WSL"},SelectedIndex=0};
@@ -149,7 +94,7 @@ partial class Board {
         feedOrder.ItemsSource=new[]{"Recently active","Most events"};
         feedOrder.SelectedIndex=0;
         feedOrder.SelectionChanged+=delegate{if(InFeed&&!updating)RenderFeed(list.Items.Cast<Project>().ToArray());};
-        Btn("Rediscover").Click+=delegate{if(view!=null)BuildRediscover().ShowDialog();};
+        Btn("Rediscover").Click+=delegate{ShowRediscover();};
         feedRows.ItemTemplateSelector=new FeedTemplates();
         feedRows.AddHandler(Button.ClickEvent,new RoutedEventHandler(FeedClick));
         Btn("FeedReset").Click+=delegate{if(Filtered)ResetFilters();else ShowSources();};

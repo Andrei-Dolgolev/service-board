@@ -32,7 +32,10 @@ partial class Board {
                !Current.accessibleRow.Contains("Running")||!Get<TextBlock>("LiveLabel").Text.Contains("5173"))
                 throw new Exception("Live address or recorded port missing.");
         }
-        query.Text="Metrics";scope.Text=folder;
+        query.Text="Metrics";
+        if(!allMatches||list.Items.Count!=3)throw new Exception("A local service hid a workflow or output.");
+        groupLinks[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        scope.Text=folder;
         provider.SelectedItem=provider.Items.Cast<SourceChoice>().Single(s=>s.Name==author);
         SelectDate(new DateTime(y,5,4));
         if(Btn("LiveOnly").Content.ToString()!="1 running")throw new Exception("Running count ignored scope");
@@ -70,6 +73,28 @@ partial class Board {
         Preview(905,665,"synthetic-ready-narrow.png");
         ShowAllMatches();ResetFilters();
         if(allMatches||query.Text!=""||category.Any(p=>!p.IsWorkflow))throw new Exception("Reset did not restore category");
+        var rss=ExampleDataset("Newsletter archive","RSS",output.artifact,3,"RSS",1);
+        rss.id="feed-output";rss.dataset.workflowId=wf.id;rss.dataset.workflowName=wf.name;
+        wf.purpose="Update the RSS feed.";app.name="Change feed";
+        Section=0;
+        Apply(new View{services=new[]{app,wf,rss},sources=data.sources},true);
+        foreach(char c in "feed")query.Text+=c;
+        if(!allMatches||list.Items.Count!=3||list.Items.Cast<Project>().Any(p=>String.IsNullOrEmpty(p.matchHint)||!p.accessibleRow.Contains(p.matchHint)))
+            throw new Exception("Typing did not find and explain all matches.");
+        Preview(1200,820,"synthetic-feed-results.png");
+        query.Text="entries";
+        if(!Current.matchHint.StartsWith("Purpose")||!Current.matchHint.Contains("entries"))
+            throw new Exception("Purpose match did not explain the term.");
+        query.Text="publish.py";
+        if(!Current.matchHint.Contains("publish.py"))throw new Exception("Script match missing.");
+        query.Text="feed";
+        SelectSearchGroup(WorkflowSection);
+        query.Text="rss";
+        if(allMatches||!OnWorkflows||list.Items.Count!=1)throw new Exception("User-selected search scope changed.");
+        SubmitSearch();
+        if(!allMatches||list.Items.Count!=2)throw new Exception("Enter did not broaden a mixed query.");
+        query.Clear();
+        if(!OnWorkflows)throw new Exception("Clearing global search lost the category.");
         Console.WriteLine("Passed universal results, category links, status text, recorded and live ports, date entry, scoped running and adaptive calendar checks.");
     }
 }

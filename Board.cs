@@ -40,7 +40,7 @@ public class SourceChoice : INotifyPropertyChanged {
     }
     public event PropertyChangedEventHandler PropertyChanged;
 }
-public class Use { public string sessionKey,sessionKind,sessionId,sessionFile,sessionTitle;
+public class Use { public string[] outputs; public string sessionKey,sessionKind,sessionId,sessionFile,sessionTitle;
     public string at, source, status, why, @ref,location,fingerprint; public long time; }
 public class WorkflowRunner {
     public string script, interpreter, directory, problem, schedule, next, last, state, message, fingerprint, timerIssue;
@@ -352,9 +352,13 @@ partial class Board {
             SetLibraryScope(false);
             if(!updating){RefreshMenus(false);return;}
         }
+        if(!Has(query.Text))scopedQuery=false;
+        if(!updating&&view!=null&&Has(query.Text)&&!Daily&&!allMatches&&!scopedQuery&&Section==0&&
+           !liveOnly&&!manualOnly&&!HasFolder&&SelectedSource==null&&year.SelectedIndex<=0&&day==""){
+            ShowAllMatches();
+            return;
+        }
         Refilter();
-        if(!updating&&otherResults&&Has(query.Text)&&!allMatches&&!liveOnly&&!manualOnly&&
-           (Section==0||Section==1||OnWorkflows&&workflowFilter.SelectedIndex<=0))ShowAllMatches();
     }
     void ShowRecall(int version,RecallResult result) {
         if(version!=queryVersion)return;
@@ -489,6 +493,8 @@ partial class Board {
         ShowDatasetFilters(discoveredHere,reviewHere);
         foreach(var row in timeline){
             row.singleSource=selected!=null;
+            if(Has(query.Text)&&!row.IsDayRow)
+                row.matchHint=recallIds!=null?"Matched by meaning":ExplainMatch(row,terms);
             if(row.IsDataset&&!row.IsDayRow)row.LabelFileDate(OnDatasets&&sort.SelectedIndex!=3);
         }
         foreach(SourceChoice choice in provider.Items)choice.Count=sourceCounts[choice.Name].Count;
@@ -500,16 +506,19 @@ partial class Board {
         else if(sort.SelectedIndex==2)ordered=ordered.OrderBy(p=>p.title,StringComparer.CurrentCultureIgnoreCase).ToArray();
         else if(OnDatasets&&sort.SelectedIndex==0)
             ordered=ordered.OrderByDescending(p=>p.dataset.modified??"",StringComparer.Ordinal).ToArray();
+        if(library&&sort.SelectedIndex==0&&recallIds==null)
+            ordered=ordered.OrderByDescending(p=>MatchWeight(terms,p.location,p.artifact,p.name)).ToArray();
         var months=ordered.Where(p=>p.visible.Length>0).Select(p=>p.month).Distinct().ToArray();
         bool page=(Daily||grouped&&ordered.Length>60)&&months.Length>monthLimit;
         var show=new HashSet<string>(months.Take(monthLimit));
-        if(library)ordered=ordered.OrderBy(p=>Array.IndexOf(navigation,Category(p))).ToArray();
+        if(library&&recallIds==null)ordered=ordered.OrderBy(p=>Array.IndexOf(navigation,Category(p))).ToArray();
         matches=page?ordered.Where(p=>show.Contains(p.month)||p.visible.Length==0).ToArray():ordered;
         Show("More",page);
         if(page)Btn("More").Content=Daily?"Show more activity  ·  "+(months.Length-monthLimit)+" older "+(months.Length-monthLimit==1?"month":"months"):
             "Show older activity  ·  "+(ordered.Length-matches.Length)+" more";
         Show("Sort",recallIds==null&&!Daily);
-        Text("ResultsTitle",library?"By category":OnDatasets?"By format":recallIds!=null?"Funes results":grouped?"Timeline":"Results");
+        if(!OnDatasets)((ComboBoxItem)sort.Items[0]).Content=library?"Best match":"Latest first";
+        Text("ResultsTitle",recallIds!=null?"Funes results":library?"By category":OnDatasets?"By format":grouped?"Timeline":"Results");
         DisplayModes();
         var newest=calendarEvents.OrderByDescending(u=>u.time).FirstOrDefault();
         var periodYear=day!=""?day.Substring(0,4):year.SelectedIndex>0?(string)year.SelectedItem:
@@ -535,8 +544,9 @@ partial class Board {
             int scheduled=ordered.Count(p=>p.workflow!=null&&p.workflow.Scheduled);
             Text("Count",(total-scheduled).ToString("N0")+" on demand   ·   "+scheduled.ToString("N0")+" scheduled");
         }else Text("Count",total.ToString("N0")+(total==1?" item":" items")+"   ·   "+events.ToString("N0")+(events==1?" event":" events"));
+        AnnounceResults(total,Get<TextBlock>("ListTitle").Text);
         var collection=new ListCollectionView(matches);
-        if(library){
+        if(library&&recallIds==null){
             foreach(var row in matches)row.month=sections[Category(row)];
             collection.GroupDescriptions.Add(new PropertyGroupDescription("month"));
         }
@@ -794,17 +804,18 @@ partial class Board {
         WireDatasets();
         WireActivityNavigation();
         WireFeed();
-        query.TextChanged+=delegate{QueryChanged();};
+        query.TextChanged+=delegate{if(!updating)preferred="";QueryChanged();};
         Btn("Funes").IsEnabled=false;
         Btn("Funes").Click+=delegate{Recall();};
         query.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){
             e.Handled=true;
             if(Keyboard.Modifiers==ModifierKeys.Shift)Recall();
-            else if(Has(query.Text)){if(!Daily)ShowAllMatches();if(InFeed)FocusFeed(null);else if(Current!=null)list.Focus();}
+            else SubmitSearch();
         }};
         filter.SelectionChanged+=delegate{
             if(changingSearchScope)return;
             if(ActivityNavigationChanged())return;
+            scopedQuery=Has(query.Text)&&!searchJump;
             manualOnly=liveOnly=allMatches=dailyMode=false;
             ResetDailyScope();
             RefreshMenus(true);

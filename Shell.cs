@@ -103,7 +103,9 @@ public partial class Project {
         if(live!=null&&live.Running||workflow!=null&&workflow.ReadyToRun)return "#116650";
         return "#506471";
     }}
-    public string accessibleRow {get{return String.Join(", ",new[]{shortTitle,frequency,portLabel.Trim(),agentText,pathLabel,dateLabel}.Where(s=>!String.IsNullOrEmpty(s)));}}
+    public string matchHint {get;set;}
+    public Visibility matchVisibility {get{return String.IsNullOrEmpty(matchHint)?Visibility.Collapsed:Visibility.Visible;}}
+    public string accessibleRow {get{return String.Join(", ",new[]{shortTitle,frequency,portLabel.Trim(),agentText,pathLabel,dateLabel,matchHint}.Where(s=>!String.IsNullOrEmpty(s)));}}
     public string dateLabel {get;set;}
     public string glyph {get;set;}
     public string tone {get;set;}
@@ -326,6 +328,17 @@ partial class Board {
             Btn("EmptyReset").Content=Filtered?"Reset filters":"History sources";return;
         }
         var section=Section;
+        if(section==0&&!Filtered&&FirstAvailableSection()>0){
+            int next=FirstAvailableSection();
+            Text("ListEmpty","No local services yet");
+            int found=view.services.Count(p=>Category(p)==next);
+            string label=next==DatasetSection?(found==1?"dataset":"datasets"):
+                next==WorkflowSection?(found==1?"workflow":"workflows"):(found==1?"item":"items")+" in "+sections[next];
+            Text("EmptyHeading",found.ToString("N0")+" "+label+" found");
+            Text("EmptyHint","Your connected history includes work you can explore now.");
+            Btn("EmptyReset").Content="View "+sections[next].ToLowerInvariant();
+            return;
+        }
         Text("EmptyHeading",Filtered?"No matching activity":section==7?"Keep a service here":section==5?"All caught up":"No activity yet");
         Text("EmptyHint",Filtered?"Try fewer words, another agent or a wider date range.":
             section==7?"Select the star beside a service or file to pin it here.":section==5?"Use Review in a week on any item to revisit it here.":
@@ -375,6 +388,7 @@ partial class Board {
             if(otherResults){ShowAllMatches();}
             else if(liveOnly||manualOnly){manualOnly=liveOnly=false;Refilter();}
             else if(Filtered)ResetFilters();
+            else if(!Daily&&Section==0&&FirstAvailableSection()>0)Section=FirstAvailableSection();
             else if(!Daily&&!OnWorkflows&&!OnDatasets&&Section>=5)filter.SelectedIndex=0;
             else ShowSources();
         };

@@ -4,7 +4,7 @@
 
 ## Connect an agent
 
-On the welcome screen, connect **Codex**, **Claude Code** or **Antigravity**. For additional connections, open **History sources**. Each button connects that agent’s default Windows history folder. The first scan can take several passes. The board checks for new records every minute while open. Press **F5** for an immediate scan.
+On the welcome screen, connect **Codex**, **Claude Code** or **Antigravity**. For additional connections, open **History sources**. Each button connects that agent’s default Windows history folder. The first scan can take several passes. When it finishes, the summary links to populated categories, even when the only results are datasets. The board checks for new records every minute while open. Press **F5** for an immediate scan.
 
 - **Local services** opens first. Filter by agent or folder, click a day on the calendar, or type part of a command. Codex Desktop and CLI activity can be filtered separately when the session identifies its client.
 - **Scripts & files** tracks script runs and output paths. Tool calls, HTTP requests and unconfirmed launches have separate views.
@@ -18,7 +18,7 @@ If **History sources** shows **Waiting for folder**, start a session in the loca
 
 ## Search the library
 
-Use **Ctrl+F** and type a dashboard name, file, command or port. Press **Enter** for **All matches**. Select a category above the results to narrow the list. Clear the query to return to the original view. For optional local search by meaning, use **Search by meaning** (Funes) or **Shift+Enter**.
+Use **Ctrl+F** and type a dashboard name, file, command or port. Starting from the unfiltered Local services view, you see **All matches** as you type. Each result includes a clue about what matched. Select a category to narrow the list. In a scoped library view, press **Enter** to broaden your search. Activity keeps its own scope. Clear the query to return to the previous category. For optional local search by meaning, use **Search by meaning** (Funes) or **Shift+Enter**.
 
 ![A single search finds an RSS file and the workflow that produced it](images/search.png)
 
@@ -44,11 +44,16 @@ Select **Guide** beside **Library** for this explanation inside the app. A singl
 
 ## Rediscover earlier work
 
-Choose **Rediscover** above **History sources**. Browse dated workflows or services across the entire library, oldest activity first. Outputs such as a feed or a report can be easier to recognize than a project name. Use **View workflow** or **View service** to inspect a match. This opens the item without running it.
+Choose **Rediscover** above **History sources**. **Outputs** shows files agents created, edited or named as targets across the library. Results start with the latest activity. A target records an intended path. **File found** means the dataset was available at the last scan. Neither establishes that a particular command wrote the current file.
+
+- Type a project, filename, month, year or agent. Use **All files** for inputs, mentions and linked datasets. You can also browse **Scripts**, **Workflows** or **Local services**.
+- Repeated paths share one entry. Different folders stay separate. A month search shows matching years separately. Add a year or agent to find an older occurrence. A source link opens the recorded evidence when available.
+- Choose **View dataset** to inspect the file card. **Workflow** opens the linked steps when the link is unambiguous. Viewing an item never runs it.
+- Use **Back to Rediscover** or **Alt+Left** to return to the same search, category, order and position.
 
 In **All activity → By project**, choose **Recently active** to put the last project you touched at the top of each month. **Most events** ranks projects by volume. The green bars always show relative event counts.
 
-![Earlier workflows with their recorded outputs, dates, and sources](images/rediscover.png)
+![Recorded outputs with project, source, date and links to details](images/rediscover.png)
 
 ## Discovery diagnostics
 
@@ -126,12 +131,13 @@ Select a JSON object or array to see it indented below the grid. **Show original
 If you find a feed and wonder whether you already saved its articles, open **Datasets**, select the feed and choose **Find related**. Service Board looks for shared text in other discovered and confirmed files, even when their column names differ. Choose **Include files needing review** to add unconfirmed files for this comparison only.
 
 1. Choose a suggested file under **Compare with**. Check **Matching fields** to see why it appeared. For a feed and an archive, try a link or a headline.
-2. Select **In both** or either of the single-file tabs. The totals count distinct values in the samples. A headline listed twice counts once, with two rows beside it.
-3. Select a row count to open the original file with a text search in the corresponding field. The search can return additional partial matches. Close the explorer to return to the comparison.
+2. Select **In both samples** or either of the single-file tabs. The totals count distinct values in the samples. A headline listed twice counts once, with two rows beside it.
+3. Select a count to see the sampled rows for that value. Case and repeated spaces are normalized for ordinary text. The check uses the specific field, including nested JSON keys. **Text search** switches to ordinary substring search.
+4. Choose **Check field** to look for a value missing from the other sample. A successful check reports matches or a confirmed absence for that field. If the check times out or cannot read the field, the result stays unknown. Close Explorer to return to the comparison.
 
 ![Comparing sample headlines from an RSS feed with an SQLite archive](images/related-datasets.png)
 
-Select **Only in articles.xml** to see two headlines that appear in the feed sample but not in the archive sample. Open the matching rows to check the original records.
+Select **articles.xml sample only** to see two headlines that appear in the feed sample but not in the archive sample. Open the matching rows to check the original records.
 
 ![Two headlines found only in the feed sample](images/related-only.png)
 
@@ -141,7 +147,7 @@ In **Datasets → Activity**, choose **Find related** beside **Explore current d
 
 Use the suggestions as leads. Two different articles can share a headline, and a value absent from one sample can still occur elsewhere in the file. The matcher looks for at least three distinctive values, ignoring case and repeated spaces in ordinary text. It skips common labels, dates, numeric-only identifiers and many sensitive fields. It can miss real connections.
 
-**Scope and privacy.** Comparisons run locally when requested. The board keeps samples in memory, leaves the files separate and makes no new data available to connected agents. Close the dialog to cancel. The board checks up to 320 other files within a time budget. It samples up to 2,048 rows per table, up to 16 ordinary SQLite tables or four JSON collections per file. CSV, TSV, JSON, JSON Lines, RSS and Atom files must be at most 8 MiB for comparison. Size and processing limits can shorten a sample. The dialog shows up to 12 related files, four field pairs per file and 100 examples per tab.
+**Scope and privacy.** Comparisons run locally when requested. The board keeps samples in memory, leaves the files separate and makes no new data available to connected agents. Close the dialog to cancel. The board checks up to 320 other files within a time budget. It samples up to 2,048 rows per table, up to 16 ordinary SQLite tables or four JSON collections per file. CSV, TSV, JSON, JSON Lines, RSS and Atom files must be at most 8 MiB for comparison. Size and processing limits can shorten a sample. A full SQLite field check reads at most 100,000 values and 8 MiB of encoded field data. Oversized JSON and unsupported binary fields may prevent verification. The dialog shows up to 12 related files, four field pairs per file and 100 examples per tab.
 
 ## Find a workflow
 

@@ -42,15 +42,15 @@ jobs:
 
           Run the installer and choose **Install**. Node.js is included. No terminal, administrator account or separate build is needed.
 
-          ### What’s new in 0.10.0
+          ### What’s new in 0.11.0
 
-          - **Find related datasets.** Select a file in **Datasets** to discover others with shared text, even when the fields have different names. Try comparing a feed with its archive or two versions of an export.
-          - **See what changed.** Check which values appear in both samples and which appear in just one. Select a row count to search the original file.
-          - **Compare from Activity.** Choose **Find related** beside **Explore current data**. Closing the comparison returns you to the same day and dataset.
+          - **Rediscover past work.** Start in **Outputs** to browse files by month across projects and agents. Open a dataset, trace it to a workflow or check the source session. **Back to Rediscover** keeps your place.
+          - **Search across the library.** From an unfiltered **Local services** view, type a filename or another clue to see **All matches** as you type. Each result shows what matched. Choose a category to narrow the list.
+          - **Check a missing value.** In **Related datasets**, choose **Check field** beside a value that appears in only one sample to look in the other file. An incomplete check leaves the result unknown.
 
-          Comparisons run locally on demand. They leave the original files unchanged and keep samples in memory. A value missing from a sample may still exist in the file. Files awaiting review are excluded from suggestions unless you opt in for that comparison.
+          You choose which local histories to connect. Browsing recorded work never starts a script.
 
-          [See the screenshots](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md#related-datasets) · [Matching and sample limits](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/guide.md#find-related-datasets)
+          [See Rediscover and search](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md#rediscover-past-work) · [Read the guide](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/guide.md#rediscover-earlier-work)
 
           Close Service Board before upgrading. Existing local history stays on your PC. This installer is unsigned, so Windows may show an unknown publisher warning.
 

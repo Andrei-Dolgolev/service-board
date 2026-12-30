@@ -8,7 +8,64 @@ using System.Windows.Controls;
 
 partial class Board {
     bool allMatches,otherResults,searchJump,changingSearchScope;
+    bool scopedQuery;
     int libraryHome;
+    // Prefer a whole filename or folder over a longer name containing the
+    // same text. Resolve ties by the user's existing order.
+    static int MatchWeight(string[] terms,string folder,string file,string title){
+        string leaf=FeedFolder(file),project=FeedFolder(folder);
+        return terms.Sum(t=>String.Equals(t,project,StringComparison.OrdinalIgnoreCase)?5:
+            String.Equals(t,leaf,StringComparison.OrdinalIgnoreCase)||String.Equals(t,title,StringComparison.OrdinalIgnoreCase)?4:
+            String.Equals("."+t,(leaf.LastIndexOf('.')<0?"":leaf.Substring(leaf.LastIndexOf('.'))),StringComparison.OrdinalIgnoreCase)?2:
+            leaf.StartsWith(t,StringComparison.OrdinalIgnoreCase)?1:0);
+    }
+    static string MatchSnippet(string text,string word){
+        int from=Math.Max(0,text.IndexOf(word,StringComparison.OrdinalIgnoreCase)-15);
+        return (from>0?"…":"")+text.Substring(from);
+    }
+    static string ExplainMatch(Project p,string[] terms){
+        var use=p.visible.FirstOrDefault();
+        var wf=p.workflow;
+        var files=wf==null?null:wf.selected!=null&&wf.selected.outputs!=null?wf.selected.outputs:wf.outputs;
+        var reasons=new List<string>();
+        foreach(var word in terms){
+            Func<string,bool> hit=s=>Has(s)&&s.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0;
+            string output=files==null?null:files.FirstOrDefault(f=>hit(FeedFolder(f)));
+            string reason=Has(output)?"Output target · "+FeedFolder(output):
+                p.IsDataset&&(hit(p.dataset.format)||hit(FeedFolder(p.artifact)))?
+                    FeedJoin(p.dataset.format,FeedFolder(p.artifact)):
+                hit(FeedFolder(p.artifact))?"File · "+FeedFolder(p.artifact):
+                hit(p.location)?"Folder · "+(hit(FeedFolder(p.location))?FeedFolder(p.location):p.location):
+                hit(p.name)||hit(p.shortTitle)?"Name · "+p.shortTitle:
+                hit(p.purpose)?"Purpose · "+MatchSnippet(p.purpose,word):
+                hit(p.family)?"Type · "+p.family:
+                use!=null&&hit(use.why)?"Activity · "+MatchSnippet(use.why,word):
+                use!=null&&hit(use.source)?"Agent · "+use.source:
+                use!=null&&hit(use.at)?"Date · "+use.at:
+                hit(p.customTags)||p.IsDataset&&hit(p.tags)?"Tags · "+word:
+                hit(p.url)||hit(p.port.ToString())||p.live!=null&&hit(p.live.Address)?"Address · "+word:
+                hit(p.start)||wf!=null&&hit(wf.SearchPlan(use) + " "+(wf.runner==null?"":wf.runner.script))?"Command · "+word:
+                "History · "+word;
+            if(!reasons.Contains(reason))reasons.Add(reason);
+            if(reasons.Count==2)break;
+        }
+        // Identical titles can represent a runnable workflow and its output.
+        if(wf!=null&&files!=null&&files.Length>0&&!reasons.Any(s=>s.StartsWith("Output target")))
+            reasons.Add("Output target · "+FeedFolder(files[0]));
+        if(p.IsDataset&&!reasons.Any(s=>s.StartsWith(p.dataset.format+" ")))
+            reasons.Add(FeedJoin(p.dataset.format,FeedFolder(p.artifact)));
+        return String.Join("    /    ",reasons);
+    }
+    void AnnounceResults(int count,string name){
+        var counter=Get<TextBlock>("Count");
+        var summary=Has(query.Text)?name+", "+count+(count==1?" match":" matches"):counter.Text;
+        if(AutomationProperties.GetName(counter)==summary)return;
+        AutomationProperties.SetName(counter,summary);
+        if(!w.IsLoaded||!Has(query.Text))return;
+        var peer=System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(counter);
+        if(peer!=null)peer.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+    }
+
     void SetLibraryScope(bool value){
         if(allMatches==value)return;
         if(value)libraryHome=Section;
@@ -22,6 +79,7 @@ partial class Board {
     // The All matches view uses the full set of applicable sources and folders.
     void SelectSearchGroup(int index){
         if(!Has(query.Text))return;
+        scopedQuery=index>=0;
         preferred="";
         liveOnly=manualOnly=false;
         SetLibraryScope(index<0);
@@ -33,6 +91,12 @@ partial class Board {
         query.Focus();
     }
     void ShowAllMatches(){SelectSearchGroup(-1);}
+    void SubmitSearch(){
+        if(!Has(query.Text))return;
+        if(!Daily&&!allMatches)ShowAllMatches();
+        if(InFeed)FocusFeed(null);
+        else if(Current!=null)list.Focus();
+    }
     const string AllSearchLabel="All matches";
     readonly Dictionary<int,Button> groupLinks=new Dictionary<int,Button>();
     void WireSearch(){

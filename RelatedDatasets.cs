@@ -11,6 +11,7 @@ partial class Board {
 #pragma warning disable 0649
     sealed class OverlapField {
         public string table,column,field;
+        public string[] keys;
         public int total,rows;public bool clipped;
         public string Label {get{return table=="Records"?field:table+"."+field;}}
     }
@@ -98,7 +99,7 @@ partial class Board {
             var project=Find(item.id);
             bool duplicate=options.Any(other=>other.id!=item.id&&Find(other.id).name==project.name);
             string hint=duplicate?"   ·   "+FileLabel(project,true):"";
-            return project.name+"   ·   "+project.dataset.format+"   ·   "+item.hits[0].shared.ToString("N0")+" shared"+hint
+            return project.name+"   ·   "+project.dataset.format+hint
                 +(project.dataset.Pending?"   ·   Needs review":"");
         }
         void Apply(RelatedReport report){
@@ -145,7 +146,7 @@ partial class Board {
             bool same=String.Equals(a,b,StringComparison.OrdinalIgnoreCase);
             if(same){a=FileLabel(anchor,true);b=FileLabel(right,true);}
             bool brief=a!=b&&a.Length<21&&b.Length<21;
-            var titles=new[]{"In both",brief?"Only in "+a:"First sample only",brief?"Only in "+b:"Second sample only"};
+            var titles=new[]{"In both samples",brief?a+" sample only":"First sample only",brief?b+" sample only":"Second sample only"};
             for(int i=0;i<3;i++){
                 int part=i;
                 var tab=ButtonFor(titles[i]+"   "+counts[i].ToString("N0"),()=>SelectPart(part));
@@ -180,8 +181,8 @@ partial class Board {
                 label.Foreground=ColorBrush("#192E40");label.FontSize=14;label.Margin=new Thickness(8,6,10,6);
                 label.ToolTip=Has(entry.a)&&Has(entry.b)&&entry.a!=entry.b?entry.a+"\n"+entry.b:label.Text;
                 line.Children.Add(label);
-                RenderCell(line,1,anchor,pair.left,entry.a,entry.left);
-                RenderCell(line,2,right,pair.right,entry.b,entry.right);
+                RenderCell(line,1,anchor,pair.left,entry.a??entry.b,entry.left);
+                RenderCell(line,2,right,pair.right,entry.b??entry.a,entry.right);
                 values.Children.Add(new Border{Child=line,BorderBrush=ColorBrush("#E6EBF0"),BorderThickness=new Thickness(0,0,0,1)});
             }
             var paging=new DockPanel{Margin=new Thickness(4,6,0,5)};
@@ -195,7 +196,7 @@ partial class Board {
             bool limited=pair.left.clipped||pair.right.clipped;
             string scope=limited?"Partial comparison. Only the sampled rows are represented. ":"";
             values.Children.Add(DatasetCaption(scope+"Checked "+pair.left.rows.ToString("N0")+" and "+pair.right.rows.ToString("N0")+
-                " rows. Select a count to search the original field. The search may also find partial matches. A shared value can describe different records.",limited));
+                " rows. Open a count to inspect those sample rows. Check field looks for that value in the full column.",limited));
         }
         static Grid RowLayout(){
             var grid=new Grid();
@@ -204,15 +205,15 @@ partial class Board {
             return grid;
         }
         void RenderCell(Grid line,int index,Project p,OverlapField field,string term,int count){
-            if(!Has(term)){
-                var dash=DatasetCaption("—");dash.Margin=new Thickness(10,0,0,0);
-                Grid.SetColumn(dash,index);line.Children.Add(dash);return;
-            }
-            var button=ButtonFor(count==1?"1 row  →":count.ToString("N0")+" rows  →",()=>{try{board.ExploreDataset(p,Dialog,field,term);}catch(Exception e){panel.Feedback(e.Message);}});
+            bool check=count==0;
+            string label=check?"Check field":count==1?"1 row  →":count.ToString("N0")+" rows  →";
+            var button=ButtonFor(label,()=>{try{board.ExploreDataset(p,Dialog,field,term,count);}catch(Exception e){panel.Feedback(e.Message);}});
             button.HorizontalAlignment=HorizontalAlignment.Left;
             button.Foreground=ColorBrush("#08745B");
-            button.ToolTip="Search "+field.Label+" for "+term;
-            AutomationProperties.SetName(button,"Search "+p.name+" for "+term);
+            if(check)button.FontWeight=FontWeights.Normal;
+            string action=check?"Missing from sample. Check the full field":label.Replace("  →","")+" in the sample";
+            button.ToolTip=action+" · "+FileLabel(p,true)+" · "+field.Label+" · "+term;
+            AutomationProperties.SetName(button,(string)button.ToolTip);
             Grid.SetColumn(button,index);line.Children.Add(button);
         }
     }

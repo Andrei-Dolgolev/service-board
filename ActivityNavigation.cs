@@ -24,13 +24,13 @@ partial class Board {
     bool restoringActivity;
 
     void WireActivityNavigation(){
-        Btn("BackToActivity").Click+=delegate{ReturnToActivity();};
+        Btn("BackToActivity").Click+=delegate{if(rediscoverBack)ShowRediscover();else ReturnToActivity();};
         w.PreviewKeyDown+=(sender,e)=>{
-            if(activityBack==null||e.Handled)return;
+            if((activityBack==null&&!rediscoverBack)||e.Handled)return;
             var key=e.Key==Key.System?e.SystemKey:e.Key;
             if(key==Key.BrowserBack||key==Key.Left&&Keyboard.Modifiers==ModifierKeys.Alt){
                 e.Handled=true;
-                ReturnToActivity();
+                if(rediscoverBack)ShowRediscover();else ReturnToActivity();
             }
         };
     }
@@ -56,6 +56,7 @@ partial class Board {
         remember=false;
         try{GoToCard(Category(p),p.id);}
         finally{remember=persist;lastSource=saved.Source;}
+        rediscoverBack=false;
         activityBack=saved;
         var date=DateTime.ParseExact(p.activityDay,"yyyy-MM-dd",CultureInfo.InvariantCulture);
         var back=Btn("BackToActivity");
@@ -68,6 +69,10 @@ partial class Board {
     // Treat a direct trip back via the sidebar like the Back button. A jump
     // to any other category starts a fresh route.
     bool ActivityNavigationChanged(){
+        if(rediscoverBack&&!updating){
+            rediscoverBack=false;
+            Show("BackToActivity",false);
+        }
         if(activityBack==null||restoringActivity)return false;
         if(!updating&&!searchJump&&Section==ActivitySection&&activityBack.Section==ActivitySection){
             ReturnToActivity();
