@@ -10,9 +10,11 @@ The installer is unsigned, so Windows may show **Unknown publisher**. [Release n
 
 [Get started](#get-started) · [System requirements](docs/guide.md#install-on-windows) · [User guide](docs/guide.md)
 
-**Where is that chart of weekly signups?** In this fictional example, `signups` matches the description of **Metrics dashboard**. The dashboard is still running, so select **Open link** to see it in your browser.
+**Where is that chart of weekly signups?** Search for `signups` to find **Metrics dashboard** by its description. Check that it is **Running**, then select **Open link**.
 
-![Searching for signups returns one result. Metrics dashboard shows its working folder, running status and Open link button.](docs/images/signups.png)
+![Searching for signups finds the running Metrics dashboard. Selecting Open link opens its weekly signups chart in the browser.](docs/images/find-dashboard.gif)
+
+*This 8-second demo uses only synthetic data. [View a still image](docs/images/signups.png).*
 
 ## Get started
 
