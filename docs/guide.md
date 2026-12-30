@@ -2,9 +2,16 @@
 
 [Download for Windows x64](https://github.com/Andrei-Dolgolev/service-board/releases/latest/download/ServiceBoard-Setup-x64.exe) · [Quick start](../README.md#get-started) · [Build from source](development.md)
 
+## Install on Windows
+
+Service Board requires 64-bit Windows 10 (build 18362) or later and .NET Framework 4.8 or later. The installer includes Node.js and installs the app for your Windows account.
+
+1. [Download ServiceBoard-Setup-x64.exe](https://github.com/Andrei-Dolgolev/service-board/releases/latest/download/ServiceBoard-Setup-x64.exe). The installer is unsigned, so Windows may show **Unknown publisher**. The [release notes](https://github.com/Andrei-Dolgolev/service-board/releases/latest) include the SHA-256 checksum.
+2. Open the installer and select **Install**. To upgrade, close Service Board first. [Update or uninstall](#update-or-uninstall).
+
 ## Connect an agent
 
-On the welcome screen, connect **Codex**, **Claude Code** or **Antigravity**. For additional connections, open **History sources**. Each button connects that agent’s default Windows history folder. The first scan can take several passes. When it finishes, the summary links to populated categories, even when the only results are datasets. The board checks for new records every minute while open. Press **F5** for an immediate scan.
+On the welcome screen, connect **Codex**, **Claude Code** or **Antigravity**. For additional connections, open **History sources**. Each button connects that agent’s default Windows history folder. The first scan can take several passes. When it finishes, the summary links to populated categories, even when the only results are datasets. The board checks for new records every minute while open.
 
 - **Local services** opens first. Filter by agent or folder, click a day on the calendar, or type part of a command. Codex Desktop and CLI activity can be filtered separately when the session identifies its client.
 - **Scripts & files** tracks script runs and output paths. Tool calls, HTTP requests and unconfirmed launches have separate views.
@@ -12,9 +19,15 @@ On the welcome screen, connect **Codex**, **Claude Code** or **Antigravity**. Fo
 
 ![First launch with agent connections and a folder picker](images/onboarding.png)
 
-To connect another folder, select **Choose folder** or use the [CLI](#command-line). Ubuntu on WSL must be running to scan its history. Cloud-only conversations are outside the scope of local discovery.
+For Ubuntu on WSL, start Ubuntu first. Select **Choose folder** to connect an agent’s history in Ubuntu or a custom location on Windows. You can also [connect a folder from the command line](#command-line).
 
-If **History sources** shows **Waiting for folder**, start a session in the local agent or select its actual history folder. If it shows **Catching up**, close the dialog with **Done** and leave the board open. Check that the **All sources** and **All folders** filters are selected.
+If the board looks empty, open **History sources** and check the status of the agent you connected.
+
+- **Catching up** means there are more records to scan. Select **Close** and leave Service Board open.
+- **Waiting for folder** or **No readable transcripts** means the board could not find usable local history. Start a session in the local agent or use **Choose folder** to select its history folder. Cloud-only conversations do not appear.
+- **Connected** means the board can read the folder. Check **All sources** and **All folders**, clear any search or date filter and try **All activity**. A session can contain files or scripts without a service launch.
+
+Press **F5** to scan again. [Check which sessions were found](#discovery-diagnostics).
 
 ## Search the library
 
@@ -105,7 +118,7 @@ Open **Datasets** and search for a filename, folder or script. Choose a format t
 
 **Discovered** includes files with direct evidence, such as a database argument, an edit or a saved output. **Needs review** includes files mentioned in a completed command or linked in a final answer. You can explore either kind right away. **Confirm file** moves a file into Discovered, and **Undo confirmation** reverses that choice. Confirmation only changes a local label.
 
-Choose **Dataset coverage** to check connected histories, inspect skipped sources or show unavailable files. **Rescan datasets** rereads history without running any workflows. New installations and upgrades scan automatically. The first pass can take several minutes. Later scans reuse unchanged sessions.
+Choose **Dataset coverage** to check connected histories, inspect skipped sources or show unavailable files. **Rescan datasets** rereads history without running any workflows. Dataset discovery starts when you connect a history folder. Upgrades check connected histories automatically. The first pass can take several minutes. Later scans reuse unchanged sessions.
 
 The agent list keeps supported agents visible even when the current view has zero matches. Select an empty source to see its scan status. Claude needs retained project transcripts. The input history alone cannot verify which tools succeeded. Antigravity needs readable JSONL tool transcripts. Binary conversation archives are skipped.
 
@@ -179,6 +192,8 @@ Manually connected scripts run from their own folder with no arguments. JavaScri
 
 ## Run a service
 
+Open **Local services** to [browse dashboards and servers by date](images/overview.png). Select a service and check its folder. If it is running, choose **Open link** to open it in your browser.
+
 Click the **running** count beside the title to see verified listeners within the current search, folder, agent and date. Both the current port and the recorded port are searchable. The calendar folds away in **Running now** and **Ready to run**. Use **Pick date** or the arrow to change dates. Select a service to open its local address or review the worker before stopping or restarting it. A green indicator means a matching listener was found. It does not measure application health.
 
 ![Running now with three verified services and controls for a selected local server](images/running.png)
@@ -231,7 +246,7 @@ For a custom source, replace the example folder with your own.
 
 ## Privacy
 
-Service Board works with local files. It does not need an agent account login, cloud database or background web server. The default setup connects no sources and installs no agent hooks. If you enable [agent access](#connect-a-coding-agent), your client can send search results to its AI provider. Keep the generated configuration private and out of shared repositories.
+Service Board works with local files. It does not need an agent account login, cloud database or background web server. The default setup connects no sources and installs no agent hooks. After you connect a folder, the board checks saved sessions, files they reference and local task schedules. Scanning does not run recorded commands. If you enable [agent access](#connect-a-coding-agent), your client can send search results to its AI provider. Keep the generated configuration private and out of shared repositories.
 
 The local `.local` directory can contain sensitive paths, normalized commands, timestamps, short reasons, source references, session IDs, transcript paths, search data and launch receipts. Keep it private. Disconnecting a source stops future scans and **keeps previously indexed entries**. Review screenshots and exports before sharing them.
 
